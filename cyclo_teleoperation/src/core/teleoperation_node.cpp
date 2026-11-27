@@ -887,14 +887,7 @@ private:
     }
 
     const ControlGroupMask newly_enabled_groups =
-      request.enabled_groups & ~requested_groups_;
-    if ((newly_enabled_groups & moving_initial_pose_groups) != 0) {
-      transition_id_ = request.transition_id;
-      publishStatus(
-        ControlStatus::kError,
-        "Teleoperation cannot be enabled while an initial pose movement is in progress");
-      return;
-    }
+      request.enabled_groups & ~requested_groups_ & ~(preset_target | initial_pose_target);
 
     if (action_input_) {
       action_input_->clearGroups(request.enabled_groups ^ requested_groups_);
@@ -922,11 +915,11 @@ private:
       final_initial_pose_update_pending_groups_ |= initial_pose_target;
       final_initial_pose_cancel_pending_groups_ &= ~initial_pose_target;
     }
+    // A return request and a manual takeover can arrive before the same control tick.
     const ControlGroupMask resume_groups = newly_enabled_groups &
-      pose_sequences_->activeFinalInitialPoseGroups();
-    if (resume_groups != 0) {
-      final_initial_pose_cancel_pending_groups_ |= resume_groups;
-    }
+      (final_initial_pose_update_pending_groups_ | pose_sequences_->activeFinalInitialPoseGroups());
+    final_initial_pose_update_pending_groups_ &= ~resume_groups;
+    final_initial_pose_cancel_pending_groups_ |= resume_groups;
     if (preset_target == 0 && initial_pose_target == 0) {
       // Reference producers must observe the accepted request before a fresh pose
       // can enable the group. Waiting for active_groups_ creates a resume deadlock.
@@ -1373,6 +1366,8 @@ private:
       captureGroupHoldTarget(cancel_groups);
       syncGroupCommandToFeedback(cancel_groups);
       pose_sequences_->cancelFinalInitialPoses(cancel_groups);
+      // Re-enter through onGroupsEnabled, including when the return had only been queued.
+      active_groups_ &= ~cancel_groups;
     }
 
     if (
