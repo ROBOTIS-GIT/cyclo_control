@@ -2,6 +2,13 @@
 Changelog for package cyclo_teleoperation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.5.6 (2026-11-30)
+------------------
+* Allowed per-arm pause, resume, preset and initial-pose requests to interrupt ongoing motion
+* Carried the current commanded joint position and velocity into pose and teleoperation transitions
+* Added regression tests for direction reversals, repeated interruptions and resuming from a hold
+* Contributors: kimtaehyeong99
+
 0.5.5 (2026-11-16)
 ------------------
 * Updated teleoperation examples and configuration paths to use W1 and W2
