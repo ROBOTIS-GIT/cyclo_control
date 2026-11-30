@@ -84,7 +84,8 @@ void MoveJMode::updateArm(
   const bool was_active = trajectory.slow_start.active();
   const FixedDurationSlowStartSample slow_start_sample = trajectory.slow_start.update(
     context.follower_position(indices), context.follower_velocity(indices),
-    context.leader_reference(indices), state.leader_sequence, state.leader_duration, context.now_seconds);
+    context.leader_reference(indices), state.leader_sequence, state.leader_duration,
+    context.now_seconds);
   if (was_waiting && slow_start_sample.active) {
     RCLCPP_INFO(logger_, "%s slow start started: %.3f s",
       group.name.c_str(), trajectory.slow_start.duration());

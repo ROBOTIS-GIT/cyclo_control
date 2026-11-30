@@ -28,6 +28,7 @@ jobs:
         uses: ros-tooling/action-ros-lint@master
         with:
           linter: ${{ matrix.linter }}
+          arguments: ${{ matrix.linter == 'cppcheck' && '--libraries googletest' || '' }}
           distribution: rolling
           package-name: |
             cyclo_control

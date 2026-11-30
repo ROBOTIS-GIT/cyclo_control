@@ -14,9 +14,9 @@
 
 #pragma once
 
-#include "cyclo_teleoperation/core/joint_trajectory_interpolator.hpp"
-
 #include <cstdint>
+
+#include "cyclo_teleoperation/core/joint_trajectory_interpolator.hpp"
 
 namespace cyclo_teleoperation
 {

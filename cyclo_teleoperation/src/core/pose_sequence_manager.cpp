@@ -431,7 +431,8 @@ bool PoseSequenceManager::updateRunner(
       runner.start_time = context.now_seconds;
       if (!runner.interpolator.start(
           runner.start, context.follower_velocity(indices),
-          runner.sequence->steps.at(runner.step_index).target, runner.start_time, runner.sequence->duration))
+          runner.sequence->steps.at(runner.step_index).target, runner.start_time,
+          runner.sequence->duration))
       {
         error_message_ = "Failed to start pose sequence interpolation";
         return false;

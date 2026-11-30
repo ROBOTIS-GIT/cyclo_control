@@ -805,7 +805,8 @@ private:
     const ControlGroupMask initial_pose_target = request.initial_pose_target_groups;
     if (
       !leader_action_enabled_ &&
-      (request.enabled_groups != 0 || request.preset_target_groups != 0 || initial_pose_target != 0))
+      (request.enabled_groups != 0 || request.preset_target_groups != 0 ||
+      initial_pose_target != 0))
     {
       transition_id_ = request.transition_id;
       publishStatus(
@@ -814,7 +815,8 @@ private:
       return;
     }
     if (
-      ((request.enabled_groups | request.preset_target_groups | initial_pose_target) & ~allGroups()) != 0)
+      ((request.enabled_groups | request.preset_target_groups | initial_pose_target) &
+      ~allGroups()) != 0)
     {
       transition_id_ = request.transition_id;
       publishStatus(ControlStatus::kError, "Control command contains an unknown control group");
