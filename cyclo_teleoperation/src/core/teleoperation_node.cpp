@@ -1139,10 +1139,10 @@ private:
     }
   }
 
-  void updateActiveGroups()
+  void updateActiveGroups(ControlGroupMask fresh_leaders, ControlGroupMask motion_handoffs)
   {
     const ControlGroupMask desired =
-      requested_groups_ & freshLeaderGroups() &
+      requested_groups_ & fresh_leaders &
       ~(pose_sequences_->movingPresetGroups() |
       pose_sequences_->movingFinalInitialPoseGroups());
     if (desired == active_groups_) {
@@ -1154,13 +1154,15 @@ private:
     const ControlGroupMask enabled = desired & ~active_groups_;
     captureGroupHoldTarget(disabled);
 
-    syncGroupCommandToFeedback(disabled | enabled);
+    syncGroupCommandToFeedback((disabled | enabled) & ~motion_handoffs);
 
     active_groups_ = desired;
     if (enabled != 0 && modes_.plugin()) {
       pose_sequences_->cancelPresets(enabled);
       pose_sequences_->cancelFinalInitialPoses(enabled);
-      modes_.plugin()->onGroupsEnabled(enabled, makeContext(active_groups_));
+      auto context = makeContext(active_groups_);
+      context.motion_handoff_groups = motion_handoffs & enabled;
+      modes_.plugin()->onGroupsEnabled(enabled, context);
     }
     groups_pending_ = requested_groups_ != active_groups_;
     publishStatus(
@@ -1339,11 +1341,23 @@ private:
       return;
     }
 
+    // Preserve the last integrated position and QP velocity only across a live
+    // motion-to-motion handoff. Stops and stale references still rebase to feedback.
+    const ControlGroupMask fresh_leaders = freshLeaderGroups();
+    const ControlGroupMask moving = active_groups_ | pose_sequences_->movingPresetGroups() |
+      pose_sequences_->movingFinalInitialPoseGroups();
+    const ControlGroupMask pose_targets =
+      preset_update_pending_groups_ | final_initial_pose_update_pending_groups_;
+    const ControlGroupMask resume_targets =
+      pose_cancel_pending_groups_ != 0 && !teleopPoseMode() ?
+      pose_cancel_pending_groups_ & requested_groups_ & fresh_leaders : 0;
+    const ControlGroupMask motion_handoffs = moving & (pose_targets | resume_targets);
+
     const ControlGroupMask cancelled = pose_cancel_pending_groups_;
     if (cancelled != 0) {
       pose_cancel_pending_groups_ = 0;
       captureGroupHoldTarget(cancelled);
-      syncGroupCommandToFeedback(cancelled);
+      syncGroupCommandToFeedback(cancelled & ~motion_handoffs);
       pose_sequences_->cancelPresets(cancelled);
       pose_sequences_->cancelFinalInitialPoses(cancelled);
       active_groups_ &= ~cancelled;
@@ -1351,15 +1365,15 @@ private:
 
     if (
       groups_pending_ ||
-      (requested_groups_ & freshLeaderGroups()) != active_groups_)
+      (requested_groups_ & fresh_leaders) != active_groups_)
     {
-      updateActiveGroups();
+      updateActiveGroups(fresh_leaders, motion_handoffs);
     }
 
     if (final_initial_pose_update_pending_groups_ != 0) {
       const ControlGroupMask update_groups = final_initial_pose_update_pending_groups_;
       final_initial_pose_update_pending_groups_ = 0;
-      syncGroupCommandToFeedback(update_groups);
+      syncGroupCommandToFeedback(update_groups & ~motion_handoffs);
       pose_sequences_->cancelPresets(update_groups);
       if (!pose_sequences_->startFinalInitialPose(
           modes_.active(), update_groups, makeContext(active_groups_)))
@@ -1378,7 +1392,7 @@ private:
     if (preset_update_pending_groups_ != 0) {
       const ControlGroupMask update_groups = preset_update_pending_groups_;
       preset_update_pending_groups_ = 0;
-      syncGroupCommandToFeedback(update_groups);
+      syncGroupCommandToFeedback(update_groups & ~motion_handoffs);
       if (!pose_sequences_->startPreset(
           update_groups, selectedPresetIds(), makeContext(active_groups_)))
       {
