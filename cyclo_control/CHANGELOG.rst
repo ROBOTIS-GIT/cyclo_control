@@ -6,7 +6,7 @@ Changelog for package cyclo_control
 ------------------
 * Added per-arm transitions between teleoperation, presets and initial poses with velocity-continuous handoffs
 * Updated SG2 torso and lift collision geometry
-* Contributors: kimtaehyeong99
+* Contributors: Taehyeong Kim
 
 0.5.5 (2026-11-16)
 ------------------

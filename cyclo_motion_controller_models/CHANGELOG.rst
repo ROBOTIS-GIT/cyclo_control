@@ -6,7 +6,7 @@ Changelog for package cyclo_motion_controller_models
 ------------------
 * Replaced SG2 torso and lift collision meshes with fitted boxes
 * Marked the torso carriage and lift rail as adjacent in both SG2 collision policies
-* Contributors: kimtaehyeong99
+* Contributors: Taehyeong Kim
 
 0.5.5 (2026-11-16)
 ------------------
