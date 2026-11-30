@@ -745,9 +745,8 @@ private:
     feedback_.resetOwnership();
     groups_pending_ = false;
     preset_update_pending_groups_ = 0;
-    preset_cancel_pending_groups_ = 0;
     final_initial_pose_update_pending_groups_ = 0;
-    final_initial_pose_cancel_pending_groups_ = 0;
+    pose_cancel_pending_groups_ = 0;
     if (pose_sequences_) {
       pose_sequences_->cancelPresets(allGroups());
       pose_sequences_->cancelFinalInitialPoses(allGroups());
@@ -794,11 +793,19 @@ private:
         std::to_string(request.control_mode));
       return;
     }
-    const ControlGroupMask preset_target = request.preset_target_groups;
+    // A targeted ID of zero is an explicit per-arm pause. An untargeted zero
+    // simply leaves that arm's selection alone.
+    ControlGroupMask pause_target = 0;
+    for (const auto & group : robot_teleoperation_->modeConfiguration().control_groups) {
+      if (group.id < request.preset_ids.size() && request.preset_ids[group.id] == 0) {
+        pause_target |= request.preset_target_groups & controlGroupBit(group.id);
+      }
+    }
+    const ControlGroupMask preset_target = request.preset_target_groups & ~pause_target;
     const ControlGroupMask initial_pose_target = request.initial_pose_target_groups;
     if (
       !leader_action_enabled_ &&
-      (request.enabled_groups != 0 || preset_target != 0 || initial_pose_target != 0))
+      (request.enabled_groups != 0 || request.preset_target_groups != 0 || initial_pose_target != 0))
     {
       transition_id_ = request.transition_id;
       publishStatus(
@@ -807,13 +814,13 @@ private:
       return;
     }
     if (
-      ((request.enabled_groups | preset_target | initial_pose_target) & ~allGroups()) != 0)
+      ((request.enabled_groups | request.preset_target_groups | initial_pose_target) & ~allGroups()) != 0)
     {
       transition_id_ = request.transition_id;
       publishStatus(ControlStatus::kError, "Control command contains an unknown control group");
       return;
     }
-    if (preset_target != 0 && initial_pose_target != 0) {
+    if (request.preset_target_groups != 0 && initial_pose_target != 0) {
       transition_id_ = request.transition_id;
       publishStatus(
         ControlStatus::kError,
@@ -867,36 +874,23 @@ private:
           "Initial pose request rejected: no pose configured for the selected control group");
         return;
       }
-      if (
-        (initial_pose_target &
-        (pose_sequences_->movingPresetGroups() | moving_initial_pose_groups)) != 0)
-      {
-        transition_id_ = request.transition_id;
-        publishStatus(
-          ControlStatus::kError,
-          "Initial pose trigger ignored because another pose movement is in progress");
-        return;
-      }
-    }
-    if ((preset_target & moving_initial_pose_groups) != 0) {
-      transition_id_ = request.transition_id;
-      publishStatus(
-        ControlStatus::kError,
-        "Preset cannot be started while an initial pose movement is in progress");
-      return;
     }
 
-    const ControlGroupMask newly_enabled_groups =
-      request.enabled_groups & ~requested_groups_ & ~(preset_target | initial_pose_target);
+    const ControlGroupMask motion_targets = request.preset_target_groups | initial_pose_target;
+    const ControlGroupMask enabled = request.enabled_groups & ~motion_targets;
+    const ControlGroupMask newly_enabled = enabled & ~requested_groups_;
+    const ControlGroupMask existing_poses =
+      preset_update_pending_groups_ | final_initial_pose_update_pending_groups_ |
+      pose_sequences_->activePresetGroups() | pose_sequences_->activeFinalInitialPoseGroups();
+    const ControlGroupMask replaced = existing_poses & (motion_targets | newly_enabled);
 
     if (action_input_) {
-      action_input_->clearGroups(request.enabled_groups ^ requested_groups_);
+      action_input_->clearGroups(enabled ^ requested_groups_);
     }
     transition_id_ = request.transition_id;
     modes_.selectTeleop(request.control_mode, true);
     modes_.retarget(*pose_sequences_);
-    requested_groups_ = request.enabled_groups;
-    requested_groups_ &= ~(preset_target | initial_pose_target);
+    requested_groups_ = enabled;
     for (const auto & group : robot_teleoperation_->modeConfiguration().control_groups) {
       if (
         group.id < request.preset_ids.size() &&
@@ -907,19 +901,12 @@ private:
     }
     modes_.setPending(modes_.active() != modes_.requested() || !modes_.ready());
     groups_pending_ = !modes_.pending();
-    if (preset_target != 0) {
-      preset_update_pending_groups_ |= preset_target;
-      preset_cancel_pending_groups_ &= ~preset_target;
-    }
-    if (initial_pose_target != 0) {
-      final_initial_pose_update_pending_groups_ |= initial_pose_target;
-      final_initial_pose_cancel_pending_groups_ &= ~initial_pose_target;
-    }
-    // A return request and a manual takeover can arrive before the same control tick.
-    const ControlGroupMask resume_groups = newly_enabled_groups &
-      (final_initial_pose_update_pending_groups_ | pose_sequences_->activeFinalInitialPoseGroups());
-    final_initial_pose_update_pending_groups_ &= ~resume_groups;
-    final_initial_pose_cancel_pending_groups_ |= resume_groups;
+    // Arbitrate per arm before the next control tick. A newer request also
+    // supersedes a pose that has been queued but has not started moving yet.
+    pose_cancel_pending_groups_ |= replaced;
+    preset_update_pending_groups_ = (preset_update_pending_groups_ & ~replaced) | preset_target;
+    final_initial_pose_update_pending_groups_ =
+      (final_initial_pose_update_pending_groups_ & ~replaced) | initial_pose_target;
     if (preset_target == 0 && initial_pose_target == 0) {
       // Reference producers must observe the accepted request before a fresh pose
       // can enable the group. Waiting for active_groups_ creates a resume deadlock.
@@ -1092,7 +1079,7 @@ private:
     if (action_input_) {action_input_->clear();}
     pose_sequences_->cancelFinalInitialPoses(allGroups());
     final_initial_pose_update_pending_groups_ = 0;
-    final_initial_pose_cancel_pending_groups_ = 0;
+    pose_cancel_pending_groups_ = 0;
     publishStatus(ControlStatus::kLoading,
       "Loading control mode " + std::to_string(modes_.requested()));
     feedback_.hold() = robot_teleoperation_->followerPosition();
@@ -1352,22 +1339,14 @@ private:
       return;
     }
 
-    if (preset_cancel_pending_groups_ != 0) {
-      const ControlGroupMask cancel_groups = preset_cancel_pending_groups_;
-      preset_cancel_pending_groups_ = 0;
-      captureGroupHoldTarget(cancel_groups);
-      syncGroupCommandToFeedback(cancel_groups);
-      pose_sequences_->cancelPresets(cancel_groups);
-    }
-
-    if (final_initial_pose_cancel_pending_groups_ != 0) {
-      const ControlGroupMask cancel_groups = final_initial_pose_cancel_pending_groups_;
-      final_initial_pose_cancel_pending_groups_ = 0;
-      captureGroupHoldTarget(cancel_groups);
-      syncGroupCommandToFeedback(cancel_groups);
-      pose_sequences_->cancelFinalInitialPoses(cancel_groups);
-      // Re-enter through onGroupsEnabled, including when the return had only been queued.
-      active_groups_ &= ~cancel_groups;
+    const ControlGroupMask cancelled = pose_cancel_pending_groups_;
+    if (cancelled != 0) {
+      pose_cancel_pending_groups_ = 0;
+      captureGroupHoldTarget(cancelled);
+      syncGroupCommandToFeedback(cancelled);
+      pose_sequences_->cancelPresets(cancelled);
+      pose_sequences_->cancelFinalInitialPoses(cancelled);
+      active_groups_ &= ~cancelled;
     }
 
     if (
@@ -1409,6 +1388,7 @@ private:
         publishCommand(feedback_.position());
         return;
       }
+      publishStatus(ControlStatus::kActive, "Moving selected control group to preset");
     }
 
     const ModeContext context = makeContext(active_groups_);
@@ -1421,6 +1401,9 @@ private:
       feedback_.position() = feedback_.hold();
       feedback_.velocity().setZero();
       publishCommand(feedback_.hold());
+      if (cancelled != 0) {
+        publishStatus(ControlStatus::kHolding, "Pose interrupted; holding measured position");
+      }
       return;
     }
 
@@ -1494,9 +1477,8 @@ private:
       pose_sequences_->cancelPresets(allGroups());
       pose_sequences_->cancelFinalInitialPoses(allGroups());
       preset_update_pending_groups_ = 0;
-      preset_cancel_pending_groups_ = 0;
       final_initial_pose_update_pending_groups_ = 0;
-      final_initial_pose_cancel_pending_groups_ = 0;
+      pose_cancel_pending_groups_ = 0;
       publishStatus(
         ControlStatus::kError,
         std::string("Control update failed; holding all control groups: ") + error.what());
@@ -1563,9 +1545,9 @@ private:
   std::string last_status_message_for_log_;
   bool model_qp_failed_for_log_ = false, pose_qp_failed_for_log_ = false;
   bool teleop_qp_failed_for_log_ = false;
-  ControlGroupMask preset_update_pending_groups_ = 0, preset_cancel_pending_groups_ = 0;
+  ControlGroupMask preset_update_pending_groups_ = 0;
   ControlGroupMask final_initial_pose_update_pending_groups_ = 0;
-  ControlGroupMask final_initial_pose_cancel_pending_groups_ = 0;
+  ControlGroupMask pose_cancel_pending_groups_ = 0;
   std::vector<uint8_t> last_preset_states_, last_initial_pose_states_;
 
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr follower_subscription_;
