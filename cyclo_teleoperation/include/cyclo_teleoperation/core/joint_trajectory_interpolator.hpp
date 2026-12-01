@@ -37,7 +37,14 @@ public:
     const Eigen::VectorXd & target_position,
     double start_time,
     double duration);
+  bool start(
+    const Eigen::VectorXd & start_position,
+    const Eigen::VectorXd & start_velocity,
+    const Eigen::VectorXd & target_position,
+    double start_time,
+    double duration);
   JointTrajectorySample sample(double current_time) const;
+  JointTrajectorySample sample(double current_time, const Eigen::VectorXd & target) const;
 
   bool active() const {return active_;}
   const Eigen::VectorXd & startPosition() const {return start_position_;}
@@ -46,6 +53,7 @@ public:
 
 private:
   Eigen::VectorXd start_position_;
+  Eigen::VectorXd start_velocity_;
   Eigen::VectorXd target_position_;
   double start_time_ = 0.0;
   double duration_ = 0.0;

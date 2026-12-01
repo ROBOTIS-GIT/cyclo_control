@@ -194,7 +194,7 @@ void PoseSequenceManager::rebaseActiveSequences(const ModeContext & context)
     runner.start_time = context.now_seconds;
 
     // A completed preset or final-initial pose remains an active hold objective. If the follower
-    // restarted at a different position, resume it through the normal linear interpolation instead
+    // restarted at a different position, resume it through the normal pose interpolation instead
     // of applying its old target immediately. A sequence that was already moving always restarts
     // its current step so multi-step progression is preserved.
     bool target_changed = false;
@@ -267,10 +267,8 @@ bool PoseSequenceManager::startRunner(
     return true;
   }
   runner.sequence = &sequence;
-  runner.start.resize(group_config.follower_joint_indices.size());
-  for (size_t i = 0; i < group_config.follower_joint_indices.size(); ++i) {
-    runner.start[i] = context.follower_position[group_config.follower_joint_indices[i]];
-  }
+  const auto & indices = group_config.follower_joint_indices;
+  runner.start = context.follower_position(indices);
   runner.auxiliary_start.resize(group_config.auxiliary_joints.size());
   if (!group_config.auxiliary_joints.empty()) {
     if (group_config.id >= context.measured_auxiliary_position.size()) {
@@ -286,7 +284,7 @@ bool PoseSequenceManager::startRunner(
   runner.step_index = final_step_only ? sequence.steps.size() - 1 : 0;
   runner.start_time = context.now_seconds;
   if (!runner.interpolator.start(
-      runner.start, sequence.steps.at(runner.step_index).target,
+      runner.start, context.follower_velocity(indices), sequence.steps.at(runner.step_index).target,
       runner.start_time, sequence.duration))
   {
     return false;
@@ -425,16 +423,16 @@ bool PoseSequenceManager::updateRunner(
       group_config.name.c_str(), runner.sequence->label.c_str(), step.name.c_str());
     if (runner.step_index + 1 < runner.sequence->steps.size()) {
       ++runner.step_index;
-      for (size_t i = 0; i < group_config.follower_joint_indices.size(); ++i) {
-        runner.start[i] = context.follower_position[group_config.follower_joint_indices[i]];
-      }
+      const auto & indices = group_config.follower_joint_indices;
+      runner.start = context.follower_position(indices);
       if (!group_config.auxiliary_joints.empty()) {
         runner.auxiliary_start = context.measured_auxiliary_position[group_config.id];
       }
       runner.start_time = context.now_seconds;
       if (!runner.interpolator.start(
-          runner.start, runner.sequence->steps.at(runner.step_index).target,
-          runner.start_time, runner.sequence->duration))
+          runner.start, context.follower_velocity(indices),
+          runner.sequence->steps.at(runner.step_index).target, runner.start_time,
+          runner.sequence->duration))
       {
         error_message_ = "Failed to start pose sequence interpolation";
         return false;

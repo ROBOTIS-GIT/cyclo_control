@@ -2,6 +2,12 @@
 Changelog for package cyclo_motion_controller_models
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.5.6 (2026-11-30)
+------------------
+* Replaced SG2 torso and lift collision meshes with fitted boxes
+* Marked the torso carriage and lift rail as adjacent in both SG2 collision policies
+* Contributors: Taehyeong Kim
+
 0.5.5 (2026-11-16)
 ------------------
 * Renamed F1 and F2 calculation models, collision policies, and viewers to W1 and W2

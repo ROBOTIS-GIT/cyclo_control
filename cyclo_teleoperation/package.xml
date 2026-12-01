@@ -1,7 +1,7 @@
 <?xml version="1.0"?>
 <package format="3">
   <name>cyclo_teleoperation</name>
-  <version>0.5.5</version>
+  <version>0.5.6</version>
   <description>Runtime-selectable teleoperation controllers for Cyclo follower robots.</description>
   <maintainer email="pyo@robotis.com">Pyo</maintainer>
   <license>Apache 2.0</license>
@@ -22,6 +22,8 @@
   <depend>std_msgs</depend>
   <depend>std_srvs</depend>
   <depend>trajectory_msgs</depend>
+
+  <test_depend>ament_cmake_gtest</test_depend>
 
   <export>
     <build_type>ament_cmake</build_type>
