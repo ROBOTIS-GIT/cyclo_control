@@ -2,6 +2,11 @@
 Changelog for package cyclo_control
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.5.7 (2026-12-07)
+------------------
+* Corrected the W1 and W2 torso collision geometry used during teleoperation
+* Contributors: Taehyeong Kim
+
 0.5.6 (2026-11-30)
 ------------------
 * Added per-arm transitions between teleoperation, presets and initial poses with velocity-continuous handoffs

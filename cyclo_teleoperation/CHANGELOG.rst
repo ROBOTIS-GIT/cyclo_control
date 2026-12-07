@@ -2,6 +2,10 @@
 Changelog for package cyclo_teleoperation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.5.7 (2026-12-07)
+------------------
+* None
+
 0.5.6 (2026-11-30)
 ------------------
 * Allowed per-arm pause, resume, preset and initial-pose requests to interrupt ongoing motion

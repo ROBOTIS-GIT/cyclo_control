@@ -2,6 +2,11 @@
 Changelog for package cyclo_motion_controller_models
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.5.7 (2026-12-07)
+------------------
+* Replaced the W1 and W2 torso collision shapes with nine fitted boxes to clear the elbows at HOME
+* Contributors: Taehyeong Kim
+
 0.5.6 (2026-11-30)
 ------------------
 * Replaced SG2 torso and lift collision meshes with fitted boxes
