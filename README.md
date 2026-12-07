@@ -89,7 +89,7 @@ This repository provides control packages for the ROBOTIS Physical AI lineup.
 - `include/cyclo_motion_controller_core/optimization/`: QP definitions and solver interfaces.
 - `src/controllers/`: Controller implementations for AI Worker and OpenManipulator.
 - `src/kinematics/`: Kinematics solver implementation.
-- `src/retargeting/`: Python retargeting utilities.
+- `src/retargeting/`: Python retargeting utilities, including the ROBOTIS hand retargeter (see [ROBOTIS HX5-D20 Hand Retargeting](#robotis-hx5-d20-hand-retargeting)).
 
 `cyclo_motion_controller_ros/`
 
@@ -447,6 +447,39 @@ ros2 launch cyclo_motion_controller_models view_omx_f.launch.py
 ros2 launch cyclo_motion_controller_models view_omy_f3m.launch.py
 ```
 
+## ROBOTIS HX5-D20 Hand Retargeting
+
+Retargets a streamed 21-point human hand skeleton (data glove, VR hand tracking, etc.) to the 20 joints of the ROBOTIS HX5-D20 hand. The index to little fingers copy the human joint angles relative to an open-hand calibration; the thumb is solved by IK on the scaled human thumb points, with a pinch term that brings the thumb and the nearest fingertip together. The left and right HX5-D20 models are exact mirror images, so both hands are computed with the left-hand model (`robotis_hand_description` Rev.2 left xacro); right-hand input points and output joint signs are mirrored. The code is in `cyclo_motion_controller_core/src/retargeting/` (`retargeter.py`, `thumb_pinch.py`, `finger_theta.py`, `hand_kinematics.py`).
+
+**Input**: `(21, 3)` points in metres in MediaPipe order (wrist, then 4 points per finger, thumb first), wrist at the origin, +x out of the palm and +z toward the fingers. The first frame of each hand must be an open hand (calibration). Frames are processed at a fixed 30 Hz. 
+**Output**: `joint1..20` in radians.
+
+```bash
+ros2 run cyclo_motion_controller_ros_py hand_retargeting --ros-args -p "sides:=['right']"
+```
+
+The node subscribes to `/<side>_hand/hand_joint_pos` (`robotis_interfaces/HandJoints`) and publishes `JointTrajectory` on `/leader/joint_trajectory_command_broadcaster_<side>_hand/joint_trajectory`.
+
+Parameters:
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `sides` | `['left', 'right']` | Hands to retarget. Each side calibrates on its first message. |
+
+Other tuning parameters (thumb speed, pinch window, grasp gate, finger gains, etc.) are declared with their defaults in `cyclo_motion_controller_ros_py/scripts/hand_retargeting.py` and can be changed there or with `-p <name>:=<value>`.
+
+Publish `std_msgs/Empty` on `/hand_retarget/recalibrate` to recalibrate on the next frame.
+
+The same retargeter can be used offline from Python:
+
+```python
+from retargeting.retargeter import FingerTuning, HandRetargeter
+
+r = HandRetargeter(description, 'right', finger_tuning=FingerTuning(rate=30.0))
+r.calibrate(open_hand_points)
+q = [r.retarget(points) for points in frames]
+```
+
 ## Acknowledgements
 
-This repository builds on several excellent open-source projects. The core motion controller implementations are derived from and informed by [`dyros_robot_controller`](https://github.com/JunHeonYoon/dyros_robot_controller), a project researched at Seoul National University. The retargeting modules in this repository are derived from and informed by [`dex-retargeting`](https://github.com/dexsuite/dex-retargeting). The robot kinematics used throughout the controller stack are based on [`pinocchio`](https://github.com/stack-of-tasks/pinocchio), and the optimization layer uses [`osqp-eigen`](https://github.com/robotology/osqp-eigen) for the Eigen-based OSQP solver interface.
+This repository builds on several excellent open-source projects. The core motion controller implementations are derived from and informed by [`dyros_robot_controller`](https://github.com/JunHeonYoon/dyros_robot_controller), a project researched at Seoul National University. The retargeting modules in this repository are derived from and informed by [`dex-retargeting`](https://github.com/dexsuite/dex-retargeting). The robot kinematics used throughout the controller stack are based on [`pinocchio`](https://github.com/stack-of-tasks/pinocchio), and the optimization layer uses [`osqp-eigen`](https://github.com/robotology/osqp-eigen) for the Eigen-based OSQP solver interface. The pinch contact term of the ROBOTIS hand retargeting is adapted from [`AnyDexRetarget`](https://github.com/qqsq12321/AnyDexRetarget).

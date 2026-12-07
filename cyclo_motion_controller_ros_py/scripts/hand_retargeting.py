@@ -31,7 +31,6 @@ from retargeting.retargeter import (FingerTuning, HandRetargeter, set_grasp_gate
                                     set_pinch_window, set_spread_limit, set_thumb_speed,
                                     set_twist_window)
 from robotis_interfaces.msg import HandJoints
-from sensor_msgs.msg import JointState
 from std_msgs.msg import Empty, Float32MultiArray, String
 from trajectory_msgs.msg import JointTrajectory, JointTrajectoryPoint
 
@@ -43,8 +42,7 @@ LATCHED_QOS = QoSProfile(reliability=ReliabilityPolicy.RELIABLE,
                          history=HistoryPolicy.KEEP_LAST, depth=1)
 SIDES = ('left', 'right')
 LOG_PERIOD = 5.0
-GUARD_PERIOD = 1.0
-STALE_JS = 0.2
+PUBLISHER_CHECK_PERIOD = 1.0
 FINGER_POINTS = np.array([finger_points(f) for f in range(5)])
 
 
@@ -61,90 +59,31 @@ def trajectory(names, q):
     return msg
 
 
-class StallGuard:
-    """Hold the command of a blocked joint near its measured position."""
-
-    def __init__(self, effort, velocity, margin):
-        """Initialize the guard with the stall thresholds."""
-        self.effort, self.velocity, self.margin = effort, velocity, margin
-        self.held = None
-
-    def apply(self, target, pos, vel, eff):
-        """Return the guarded command and the mask of held joints."""
-        if self.held is None:
-            self.held = np.zeros(len(target), bool)
-        ahead = target - pos
-        far = np.abs(ahead) > self.margin
-        stalled = (np.abs(eff) >= self.effort) & (np.abs(vel) < self.velocity) & far
-        self.held = (self.held | stalled) & far
-        cmd = np.where(self.held, pos + np.clip(ahead, -self.margin, self.margin), target)
-        return cmd, self.held.copy()
-
-    def reset(self):
-        """Release every held joint."""
-        self.held = None
-
-
 class HandSide:
     """Retargeting state and topics of one hand side."""
 
-    def __init__(self, node, side, description, tuning, guard):
-        """Create the retargeter, stall guard, publishers and subscription of one side."""
+    def __init__(self, node, side, description, tuning):
+        """Create the retargeter, publishers and subscription of one side."""
         self.node, self.side = node, side
         self.retargeter = HandRetargeter(description, side, finger_tuning=tuning)
         self.names = [f'finger_{side[0]}_joint{i}' for i in range(1, 21)]
-        self.guard = StallGuard(*guard) if guard is not None else None
         self.in_topic = f'/{side}_hand/hand_joint_pos'
         self.cmd_topic = (f'/leader/joint_trajectory_command_broadcaster_{side}_hand/'
                           'joint_trajectory')
         self.pub = node.create_publisher(JointTrajectory, self.cmd_topic, STREAM_QOS)
-        self.target_pub = node.create_publisher(JointTrajectory, f'~/{side}/target', STREAM_QOS)
         self.dbg = node.create_publisher(Float32MultiArray, f'~/{side}/debug', 10)
         node.create_subscription(HandJoints, self.in_topic, self.on_hand, STREAM_QOS)
-        self.measured = None
-        self.js_index = (None, None)
-        self.n_held = 0
         self.latest = None
-        self.blocked, self.last_guard = False, -np.inf
+        self.blocked, self.last_check = False, -np.inf
         self.lat, self.comp, self.last_log, self.n_in = [], [], time.monotonic(), 0
 
     def log(self):
         """Return the logger of this side."""
         return self.node.get_logger()
 
-    def on_joint_states(self, msg):
-        """Store the measured state of this side's joints."""
-        if self.js_index[0] != msg.name:
-            idx = {n: i for i, n in enumerate(msg.name)}
-            k = [idx[n] for n in self.names] if all(n in idx for n in self.names) else None
-            self.js_index = (list(msg.name), k)
-        k = self.js_index[1]
-        if k is None:
-            return
-        self.measured = (time.monotonic(), np.array([msg.position[i] for i in k]),
-                         np.array([msg.velocity[i] for i in k]),
-                         np.array([msg.effort[i] for i in k]))
-
-    def guarded(self, q, now):
-        """Apply the stall guard to a command."""
-        if self.guard is None:
-            return q
-        fresh = self.measured is not None and now - self.measured[0] <= STALE_JS
-        if fresh:
-            cmd, held = self.guard.apply(q, *self.measured[1:])
-        else:
-            self.guard.reset()
-            cmd, held = q, np.zeros(20, dtype=bool)
-        self.n_held = int(held.sum())
-        if held[:4].any():
-            self.retargeter.hold_thumb(cmd, held[:4])
-        return cmd
-
     def recalibrate(self):
         """Drop the calibration so the next message becomes the new reference."""
         self.retargeter.reset()
-        if self.guard is not None:
-            self.guard.reset()
         self.latest = None
 
     def on_hand(self, msg):
@@ -164,8 +103,8 @@ class HandSide:
 
     def other_publisher(self, now):
         """Return whether another node publishes on the command topic."""
-        if now - self.last_guard >= GUARD_PERIOD:
-            self.last_guard = now
+        if now - self.last_check >= PUBLISHER_CHECK_PERIOD:
+            self.last_check = now
             self.blocked = self.node.count_publishers(self.cmd_topic) > 1
             if self.blocked:
                 self.log().error(f'Another publisher is on {self.cmd_topic} '
@@ -187,8 +126,7 @@ class HandSide:
         q = self.retargeter.retarget(points)
         if self.other_publisher(t0):
             return
-        self.target_pub.publish(trajectory(self.names, q))
-        self.pub.publish(trajectory(self.names, self.guarded(q, t0)))
+        self.pub.publish(trajectory(self.names, q))
         self.log_timing(stamp, t0)
 
     def log_timing(self, stamp, t0):
@@ -198,7 +136,7 @@ class HandSide:
         comp = (time.monotonic() - t0) * 1e3
         self.dbg.publish(Float32MultiArray(
             data=[float(lat), float(comp), float(self.retargeter.contact_weight),
-                  float(self.n_held), float(self.retargeter.grasp_weight)]))
+                  float(self.retargeter.grasp_weight)]))
         self.lat.append(lat)
         self.comp.append(comp)
         if time.monotonic() - self.last_log > LOG_PERIOD:
@@ -245,44 +183,22 @@ class HandRetargetNode(Node):
         set_thumb_speed(thumb_speed)
 
         gain = [float(v) for v in param('finger_gain', [1.0, 1.0, 1.0])]
-        smooth = float(param('finger_smooth_hz', 0.0))
-        beta = float(param('finger_smooth_beta', 5.0))
-        guard = None
-        if bool(param('stall_guard', False)):
-            guard = (float(param('stall_effort', 250.0)),
-                     np.deg2rad(float(param('stall_velocity_deg', 20.0))),
-                     np.deg2rad(float(param('stall_margin_deg', 15.0))))
-
-        self.sides = [HandSide(self, s, description, FingerTuning(gain, smooth, beta, rate),
-                               guard) for s in sides]
+        self.sides = [HandSide(self, s, description, FingerTuning(gain, rate))
+                      for s in sides]
         self.create_subscription(Empty, '~/recalibrate', self.on_recalibrate, 1)
-        if guard is not None:
-            self.create_subscription(JointState, '/joint_states', self.on_joint_states, 10)
         self.create_timer(1. / rate, self.tick)
 
         for s in self.sides:
             self.get_logger().info(f'{s.side}: {s.in_topic} -> {s.cmd_topic}')
         self.get_logger().info(f'Retargeting at {rate:g} Hz. Open each hand for its first '
                                'message (calibration).')
-        smoothing = f'{smooth:g} Hz, beta {beta:g}' if smooth > 0 else 'off'
         gate = f'{gate_lo:g}-{gate_hi:g} deg, bias {gate_bias:g} deg' if gate_on else 'off'
         self.get_logger().info(
             f'Pinch window {near:g}-{far:g} mm, twist window {twist_near:g}-{twist_far:g} mm, '
             f'spread limit (index..pinky) {spread} deg, finger gain (mcp, pip, dip) {gain}, '
-            f'smoothing {smoothing}, grasp gate {gate}, thumb speed x{thumb_speed:g}.')
-        if guard is not None:
-            self.get_logger().info(
-                f'Stall guard on: effort >= {guard[0]:g}, |vel| < {np.rad2deg(guard[1]):g} '
-                f'deg/s, margin {np.rad2deg(guard[2]):g} deg.')
+            f'grasp gate {gate}, thumb speed x{thumb_speed:g}.')
         self.config_pub = self.create_publisher(String, '~/config', LATCHED_QOS)
         self.config_pub.publish(String(data=json.dumps(self.params)))
-
-    def on_joint_states(self, msg):
-        """Pass the measured joint states to each side."""
-        if len(msg.velocity) != len(msg.name) or len(msg.effort) != len(msg.name):
-            return
-        for s in self.sides:
-            s.on_joint_states(msg)
 
     def on_recalibrate(self, _):
         """Recalibrate every side on its next message."""

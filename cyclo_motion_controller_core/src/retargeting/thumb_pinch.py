@@ -35,8 +35,8 @@ PRESS = 0.015
 
 W_ABS = 2.0
 W_REL = 5.0
-W_POINT = 0.1
-W_POSTURE = 0.1 * np.array([0.9, 1.2])
+W_POINT = 0.105
+W_POSTURE = np.array([0.088, 0.122])
 W_TWIST = 3.0
 W_CENTER = 10.0
 
@@ -247,24 +247,6 @@ class ThumbPinch:
         self.weight = 0.0
         self.twist_ref = None
         self.grasp = 0.0
-
-    @property
-    def thumb_out(self):
-        """Return the thumb output of the follower."""
-        return self.follower.out
-
-    @thumb_out.setter
-    def thumb_out(self, value):
-        self.follower.out = value
-
-    @property
-    def thumb_vel(self):
-        """Return the thumb velocity of the follower."""
-        return self.follower.vel
-
-    @thumb_vel.setter
-    def thumb_vel(self, value):
-        self.follower.vel = value
 
     def partners(self, P: np.ndarray) -> list:
         """Return the pinch partners of this frame."""

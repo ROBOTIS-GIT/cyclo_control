@@ -82,46 +82,26 @@ def set_thumb_speed(scale: float = 1.0) -> None:
 
 
 class FingerTuning:
-    """Flexion gains and speed-adaptive smoothing of the copied fingers."""
+    """Flexion gains of the copied fingers."""
 
-    D_CUTOFF = 1.0
-
-    def __init__(self, gain: Sequence[float] = (1.0, 1.0, 1.0), smooth_hz: float = 0.0,
-                 beta: float = 5.0, rate: float = 30.0) -> None:
-        """Initialize the gains and the One-Euro filter."""
+    def __init__(self, gain: Sequence[float] = (1.0, 1.0, 1.0), rate: float = 30.0) -> None:
+        """Initialize the gains and the frame rate."""
         self.gain = np.asarray(gain, dtype=float)
         if self.gain.shape != (3,) or not np.isfinite(self.gain).all() or (self.gain < 0).any():
             raise ValueError(f'finger gain must be 3 values >= 0 (mcp, pip, dip), got {gain}')
-        if not (np.isfinite([smooth_hz, beta, rate]).all() and smooth_hz >= 0 and beta >= 0
-                and rate > 0):
-            raise ValueError('need smooth_hz >= 0, beta >= 0, rate > 0')
-        self.smooth_hz, self.beta, self.dt = float(smooth_hz), float(beta), 1.0 / float(rate)
-        self.reset()
-
-    def reset(self) -> None:
-        """Reset the filter state."""
-        self.q = self.dq = None
+        if not (np.isfinite(rate) and rate > 0):
+            raise ValueError('need rate > 0')
+        self.dt = 1.0 / float(rate)
 
     def apply(self, q: np.ndarray, limits: np.ndarray) -> np.ndarray:
-        """Return a tuned copy of the joint angles."""
-        if self.smooth_hz == 0 and (self.gain == 1).all():
+        """Return a copy of the joint angles with the flexion gains applied."""
+        if (self.gain == 1).all():
             return q
         q = q.copy()
         fingers = q[4:].reshape(4, 4)
         fingers[:, 1:] *= self.gain
         q[4:] = np.clip(q[4:], *limits[4:].T)
-        if self.smooth_hz > 0:
-            if self.q is None:
-                self.q, self.dq = q[4:].copy(), np.zeros(16)
-            self.dq += self._alpha(self.D_CUTOFF) * ((q[4:] - self.q) / self.dt - self.dq)
-            cutoff = self.smooth_hz + self.beta * np.abs(self.dq)
-            self.q = self.q + self._alpha(cutoff) * (q[4:] - self.q)
-            q[4:] = self.q
         return q
-
-    def _alpha(self, cutoff):
-        w = 2 * np.pi * cutoff * self.dt
-        return w / (1 + w)
 
 
 class HandRetargeter:
@@ -161,24 +141,15 @@ class HandRetargeter:
         bend = np.abs(self.last_theta[4:].reshape(4, 4)[:, 1:]).sum(axis=1)
         return bool(np.all(bend < OPEN_HAND_BEND))
 
-    def hold_thumb(self, q: np.ndarray, mask: np.ndarray) -> None:
-        """Restart the thumb output at rest at q for the masked joints."""
-        tp = self.thumb
-        sign = self.kin.mirror_sign[:4] if self.side == 'right' else 1.0
-        tp.thumb_out = np.where(mask, np.asarray(q)[:4] * sign, tp.thumb_out)
-        tp.thumb_vel = np.where(mask, 0.0, tp.thumb_vel)
-
     def reset(self) -> None:
         """Drop the calibration."""
         self.fingers = self.thumb = self.scale = self.last_theta = None
-        self.tuning.reset()
 
     def calibrate(self, open_hand_points: np.ndarray) -> None:
         """Calibrate the finger scaling and reference on an open hand."""
         P = self._to_left(open_hand_points)
         self.scale = self.robot_lengths / (np.linalg.norm(P[TIP_POINTS] - P[0], axis=1) + 1e-6)
         self.fingers = FingerTheta(P)
-        self.tuning.reset()
         self.thumb = ThumbPinch(self.kin, P, self.scale)
         for _ in range(WARMUP):
             self.retarget(open_hand_points)

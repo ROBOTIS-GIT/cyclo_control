@@ -532,8 +532,8 @@ def generate_launch_description():
 
     hand_retargeting_node = Node(
         package='cyclo_motion_controller_ros_py',
-        executable='retargeting_teleop',
-        name='retargeting_teleop',
+        executable='hand_retargeting',
+        name='hand_retargeting',
         output='screen',
         condition=IfCondition(
             PythonExpression(
