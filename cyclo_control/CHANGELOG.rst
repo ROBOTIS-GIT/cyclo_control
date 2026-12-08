@@ -2,6 +2,11 @@
 Changelog for package cyclo_control
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.5.7 (2026-12-07)
+------------------
+* Restored the teleoperation slow start, pose transitions and SG2 collision model used before PR #40
+* Contributors: Taehyeong Kim
+
 0.5.6 (2026-11-30)
 ------------------
 * Added per-arm transitions between teleoperation, presets and initial poses with velocity-continuous handoffs

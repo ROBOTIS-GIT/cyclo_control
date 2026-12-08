@@ -65,8 +65,6 @@
         <joint name="lift_joint" value="0"/>
     </group_state>
     <!--DISABLE COLLISIONS: By default it is assumed that any link of the robot could potentially come into collision with any other link in the robot. This tag disables collision checking between a specified pair of links. -->
-    <!-- The torso carriage is mounted on the lift rail throughout its travel. -->
-    <disable_collisions link1="lift_link" link2="arm_base_link" reason="Adjacent"/>
     <disable_collisions link1="arm_base_link" link2="arm_l_link1" reason="Adjacent"/>
     <disable_collisions link1="arm_base_link" link2="arm_l_link2" reason="Never"/>
     <disable_collisions link1="arm_base_link" link2="arm_l_link3" reason="Never"/>

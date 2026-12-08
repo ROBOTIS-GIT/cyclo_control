@@ -2,6 +2,11 @@
 Changelog for package cyclo_teleoperation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.5.7 (2026-12-07)
+------------------
+* Restored linear slow start and the previous per-arm pose transition rules to prevent collision-avoidance velocity from seeding a new trajectory
+* Contributors: Taehyeong Kim
+
 0.5.6 (2026-11-30)
 ------------------
 * Allowed per-arm pause, resume, preset and initial-pose requests to interrupt ongoing motion
