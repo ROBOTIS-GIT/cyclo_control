@@ -32,6 +32,9 @@ class JointTrajectoryInterpolator
 {
 public:
   void reset();
+  bool startFixedPose(
+    const Eigen::VectorXd & position, const Eigen::VectorXd & velocity,
+    const Eigen::VectorXd & target, double now, double duration, double timeout);
   bool start(
     const Eigen::VectorXd & start_position,
     const Eigen::VectorXd & target_position,
@@ -54,6 +57,7 @@ public:
 private:
   Eigen::VectorXd start_position_;
   Eigen::VectorXd start_velocity_;
+  Eigen::VectorXd brake_times_;
   Eigen::VectorXd target_position_;
   double start_time_ = 0.0;
   double duration_ = 0.0;

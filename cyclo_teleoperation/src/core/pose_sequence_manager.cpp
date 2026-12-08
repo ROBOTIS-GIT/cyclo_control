@@ -283,9 +283,9 @@ bool PoseSequenceManager::startRunner(
   }
   runner.step_index = final_step_only ? sequence.steps.size() - 1 : 0;
   runner.start_time = context.now_seconds;
-  if (!runner.interpolator.start(
+  if (!runner.interpolator.startFixedPose(
       runner.start, context.follower_velocity(indices), sequence.steps.at(runner.step_index).target,
-      runner.start_time, sequence.duration))
+      runner.start_time, sequence.duration, sequence.timeout))
   {
     return false;
   }
@@ -295,7 +295,7 @@ bool PoseSequenceManager::startRunner(
   runner.state = 2;
   RCLCPP_INFO(logger_, "%s pose started: %s, step=%s (%.3f s)",
     group_config.name.c_str(), sequence.label.c_str(),
-    sequence.steps.at(runner.step_index).name.c_str(), sequence.duration);
+    sequence.steps.at(runner.step_index).name.c_str(), runner.interpolator.duration());
   return true;
 }
 
@@ -370,7 +370,7 @@ bool PoseSequenceManager::updateRunner(
   constraints_.apply(
     configuration_, controlGroupBit(group_config.id), output);
   const double alpha = runner.moving ?
-    std::clamp(elapsed / runner.sequence->duration, 0.0, 1.0) : 1.0;
+    std::clamp(elapsed / runner.interpolator.duration(), 0.0, 1.0) : 1.0;
   if (!group_config.auxiliary_joints.empty()) {
     Eigen::VectorXd auxiliary_target =
       Eigen::VectorXd::Constant(
@@ -416,7 +416,7 @@ bool PoseSequenceManager::updateRunner(
     }
   }
   if (
-    elapsed >= runner.sequence->duration &&
+    elapsed >= runner.interpolator.duration() &&
     maximum_error <= runner.sequence->completion_tolerance)
   {
     RCLCPP_INFO(logger_, "%s pose step reached: %s, step=%s",
@@ -429,10 +429,10 @@ bool PoseSequenceManager::updateRunner(
         runner.auxiliary_start = context.measured_auxiliary_position[group_config.id];
       }
       runner.start_time = context.now_seconds;
-      if (!runner.interpolator.start(
+      if (!runner.interpolator.startFixedPose(
           runner.start, context.follower_velocity(indices),
           runner.sequence->steps.at(runner.step_index).target, runner.start_time,
-          runner.sequence->duration))
+          runner.sequence->duration, runner.sequence->timeout))
       {
         error_message_ = "Failed to start pose sequence interpolation";
         return false;
@@ -601,6 +601,29 @@ bool PoseSequenceManager::hasPreset(
 {
   const auto sequence = presets_.find(preset);
   return sequence != presets_.end() && sequence->second.count(group_id) != 0;
+}
+
+bool PoseSequenceManager::canHandoffToPose(
+  uint16_t mode, ControlGroupMask presets, const std::vector<uint16_t> & ids,
+  ControlGroupMask final_initial, const ModeContext & context) const
+{
+  // The caller has already validated mode, preset IDs and group membership.
+  for (const auto & group : configuration_.control_groups) {
+    const bool initial = containsControlGroup(final_initial, group.id);
+    if (!initial && !containsControlGroup(presets, group.id)) {continue;}
+    const auto & sequence = initial ? initial_poses_.at(mode).at(group.id) :
+      presets_.at(ids.at(group.id)).at(group.id);
+    const auto & step = initial ? sequence.steps.back() : sequence.steps.front();
+    const auto & indices = group.follower_joint_indices;
+    JointTrajectoryInterpolator preview;
+    if (!preview.startFixedPose(
+        context.follower_position(indices), context.follower_velocity(indices), step.target,
+        context.now_seconds, sequence.duration, sequence.timeout))
+    {
+      return false;
+    }
+  }
+  return true;
 }
 
 bool PoseSequenceManager::startPreset(

@@ -879,6 +879,17 @@ private:
     }
 
     const ControlGroupMask motion_targets = request.preset_target_groups | initial_pose_target;
+    const auto moving = active_groups_ | pose_sequences_->movingPresetGroups() |
+      moving_initial_pose_groups;
+    if ((moving & (preset_target | initial_pose_target)) != 0 &&
+      !pose_sequences_->canHandoffToPose(
+        request.control_mode, moving & preset_target, request.preset_ids,
+        moving & initial_pose_target, makeContext(active_groups_)))
+    {
+      transition_id_ = request.transition_id;
+      publishStatus(ControlStatus::kError, "Pose handoff does not fit its configured timeout");
+      return;
+    }
     const ControlGroupMask enabled = request.enabled_groups & ~motion_targets;
     const ControlGroupMask newly_enabled = enabled & ~requested_groups_;
     const ControlGroupMask existing_poses =

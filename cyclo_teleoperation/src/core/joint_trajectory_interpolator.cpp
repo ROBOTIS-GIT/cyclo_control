@@ -23,6 +23,7 @@ void JointTrajectoryInterpolator::reset()
 {
   start_position_.resize(0);
   start_velocity_.resize(0);
+  brake_times_.resize(0);
   target_position_.resize(0);
   start_time_ = 0.0;
   duration_ = 0.0;
@@ -58,6 +59,7 @@ bool JointTrajectoryInterpolator::start(
   }
   start_position_ = start_position;
   start_velocity_ = start_velocity;
+  brake_times_.resize(0);
   target_position_ = target_position;
   start_time_ = start_time;
   duration_ = duration;
@@ -65,9 +67,79 @@ bool JointTrajectoryInterpolator::start(
   return true;
 }
 
+bool JointTrajectoryInterpolator::startFixedPose(
+  const Eigen::VectorXd & position, const Eigen::VectorXd & velocity,
+  const Eigen::VectorXd & target, double now, double duration, double timeout)
+{
+  if (!start(position, velocity, target, now, duration)) {
+    return false;
+  }
+  // Reference shaping, not a claim about hardware acceleration limits.
+  constexpr double kReturnAcceleration = 2.0;  // rad/s^2, after braking
+  constexpr double kMaxBrakeTime = 0.12;  // seconds, for fixed poses only
+  brake_times_.setZero(position.size());
+  double previous;
+  do {
+    previous = duration_;
+    for (Eigen::Index i = 0; i < velocity.size(); ++i) {
+      const double v = velocity[i];
+      const double delta = target[i] - position[i];
+      // A stationary-endpoint cubic is monotone for 0 <= T*v/delta <= 3.
+      if (v == 0.0 || brake_times_[i] > 0.0 ||
+        (v * delta > 0.0 && std::abs(v) * duration_ <= 3.0 * std::abs(delta)))
+      {
+        continue;
+      }
+      // The original cubic first reaches zero velocity at T/(3 - 6*delta/(v*T)).
+      // Until that point its velocity is v*(1-t/T)*(1-t/turn), so its excursion
+      // is at least |v|*turn/3. Our brake travels only |v|*brake/2.
+      const double ratio = (delta / v) / duration;
+      // Compare with the requested duration, even if another joint needs longer.
+      // If the original curve was monotone, do not brake beyond its endpoint.
+      const double excursion_budget = ratio >= 1.0 / 3.0 ? 2.0 * (delta / v) :
+        0.5 * duration / (3.0 - 6.0 * ratio);
+      const double brake = std::min({kMaxBrakeTime, excursion_budget,
+            1.5 * std::abs(v) / kReturnAcceleration});
+      brake_times_[i] = brake;
+      // Quintic smoothstep has peak absolute second derivative 10/sqrt(3).
+      const double travel = std::abs(delta - 0.5 * v * brake);
+      duration_ = std::max(duration_, brake +
+          std::sqrt((10.0 / std::sqrt(3.0)) * travel / kReturnAcceleration));
+    }
+  } while (duration_ > previous && duration_ <= timeout);
+  if (!std::isfinite(duration_) || !std::isfinite(timeout) || duration_ > timeout) {
+    reset();
+    return false;
+  }
+  return true;
+}
+
 JointTrajectorySample JointTrajectoryInterpolator::sample(const double current_time) const
 {
-  return sample(current_time, target_position_);
+  auto result = sample(current_time, target_position_);
+  if (!result.active) {
+    return result;
+  }
+  const double elapsed = std::max(0.0, current_time - start_time_);
+  for (Eigen::Index i = 0; i < brake_times_.size(); ++i) {
+    const double brake = brake_times_[i];
+    if (brake == 0.0) {continue;}
+    const double v = start_velocity_[i];
+    if (elapsed < brake) {
+      const double s = elapsed / brake;
+      // Integrate v * (1 - smoothstep(s)); acceleration is zero at both ends.
+      result.position[i] = start_position_[i] + v * elapsed * (1.0 - s * s * (1.0 - 0.5 * s));
+      result.velocity[i] = v * (1.0 - s) * (1.0 - s) * (1.0 + 2.0 * s);
+    } else {
+      const double stop = start_position_[i] + 0.5 * v * brake;
+      const double delta = target_position_[i] - stop;
+      const double remaining = duration_ - brake;
+      const double s = (elapsed - brake) / remaining;
+      result.position[i] = stop + delta * s * s * s * (10.0 + s * (6.0 * s - 15.0));
+      result.velocity[i] = delta * 30.0 * s * s * (1.0 - s) * (1.0 - s) / remaining;
+    }
+  }
+  return result;
 }
 
 JointTrajectorySample JointTrajectoryInterpolator::sample(
