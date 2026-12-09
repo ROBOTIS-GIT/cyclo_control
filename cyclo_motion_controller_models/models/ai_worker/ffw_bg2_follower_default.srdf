@@ -163,4 +163,5 @@
     <disable_collisions link1="gripper_r_rh_p12_rn_base" link2="arm_r_link6" reason="User"/>
     <disable_collisions link1="gripper_r_rh_p12_rn_base" link2="arm_r_link7" reason="Adjacent"/>
     <disable_collisions link1="gripper_r_rh_p12_rn_base" link2="camera_r_link" reason="User"/>
+  <disable_collisions link1="lift_link" link2="arm_base_link" reason="Adjacent"/>
 </robot>

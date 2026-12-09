@@ -1,40 +1,13 @@
 <?xml version="1.0"?>
 <robot name="ffw_bh5_follower">
+  <material name="aluminum">
+    <color rgba="0.5 0.5 0.5 1" />
+  </material>
   <link name="base_link">
-    <collision>
-      <origin rpy="0 0 0" xyz="-0.15 0 0.2" />
+    <collision name="base_envelope">
+      <origin xyz="-0.004141 0.000000 0.160800"/>
       <geometry>
-        <box size="0.6 0.4 0.3" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 1.57 0" xyz="-0.15 0.2 0.2" />
-      <geometry>
-        <cylinder length="0.6" radius="0.15" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 1.57 0" xyz="-0.15 -0.2 0.2" />
-      <geometry>
-        <cylinder length="0.6" radius="0.15" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="1.57 1.57 0" xyz="0.15 0 0.2" />
-      <geometry>
-        <cylinder length="0.4" radius="0.15" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="0.15 0.2 0.2" />
-      <geometry>
-        <sphere radius="0.15" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="0.15 -0.2 0.2" />
-      <geometry>
-        <sphere radius="0.15" />
+        <box size="0.574282 0.513000 0.323600"/>
       </geometry>
     </collision>
     <visual>
@@ -48,34 +21,9 @@
     </visual>
   </link>
   <link name="arm_base_link">
-    <collision>
-      <origin rpy="0 0.1 0" xyz="-0.03 0 -0.2" />
+    <collision name="ffw_torso">
       <geometry>
-        <box size="0.2 0.2 0.63" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0.1 0" xyz="0.01975 0.1 -0.205" />
-      <geometry>
-        <cylinder length="0.63" radius="0.05" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0.1 0" xyz="-0.07975 0.1 -0.195" />
-      <geometry>
-        <box size="0.2 0.1 0.63" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0.1 0" xyz="0.01975 -0.1 -0.205" />
-      <geometry>
-        <cylinder length="0.63" radius="0.05" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0.1 0" xyz="-0.07975 -0.1 -0.195" />
-      <geometry>
-        <box size="0.2 0.1 0.63" />
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_base_link.stl" />
       </geometry>
     </collision>
     <visual>
@@ -89,6 +37,11 @@
     </visual>
   </link>
   <link name="arm_l_link1">
+    <collision name="ffw_arm_l_link1">
+      <geometry>
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_l_link1.stl"/>
+      </geometry>
+    </collision>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -100,22 +53,9 @@
     </visual>
   </link>
   <link name="arm_l_link2">
-    <collision>
-      <origin rpy="0 1.5708 0" xyz="0 0 0" />
+    <collision name="ffw_arm_l_link2">
       <geometry>
-        <sphere radius="0.07" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="0 0 -0.15" />
-      <geometry>
-        <cylinder length="0.30" radius="0.07" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="0 0 -0.3" />
-      <geometry>
-        <sphere radius="0.07" />
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_left_right_link2.stl"/>
       </geometry>
     </collision>
     <visual>
@@ -129,6 +69,11 @@
     </visual>
   </link>
   <link name="arm_l_link3">
+    <collision name="ffw_arm_l_link3">
+      <geometry>
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_l_link3.stl"/>
+      </geometry>
+    </collision>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -140,22 +85,9 @@
     </visual>
   </link>
   <link name="arm_l_link4">
-    <collision>
-      <origin rpy="0 0 0" xyz="-0.04 0 0" />
+    <collision name="ffw_arm_l_link4">
       <geometry>
-        <sphere radius="0.07" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="-0.04 0 -0.15" />
-      <geometry>
-        <cylinder length="0.3" radius="0.07" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="-0.04 0 -0.3" />
-      <geometry>
-        <sphere radius="0.07" />
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_l_link4.stl"/>
       </geometry>
     </collision>
     <visual>
@@ -169,6 +101,11 @@
     </visual>
   </link>
   <link name="arm_l_link5">
+    <collision name="ffw_arm_l_link5">
+      <geometry>
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_l_link5.stl"/>
+      </geometry>
+    </collision>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -180,6 +117,11 @@
     </visual>
   </link>
   <link name="arm_l_link6">
+    <collision name="ffw_arm_l_link6">
+      <geometry>
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_l_link6.stl"/>
+      </geometry>
+    </collision>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -191,6 +133,11 @@
     </visual>
   </link>
   <link name="arm_l_link7">
+    <collision name="ffw_arm_l_link7">
+      <geometry>
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_l_link7.stl"/>
+      </geometry>
+    </collision>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -206,26 +153,13 @@
         <box size="0.023 0.042 0.042" />
       </geometry>
     </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="0 0 0" />
-      <geometry>
-        <sphere radius="0.085" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="0 0 -0.03" />
-      <geometry>
-        <cylinder length="0.06" radius="0.085" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="0 0 -0.06" />
-      <geometry>
-        <sphere radius="0.085" />
-      </geometry>
-    </collision>
   </link>
   <link name="arm_r_link1">
+    <collision name="ffw_arm_r_link1">
+      <geometry>
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_r_link1.stl"/>
+      </geometry>
+    </collision>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -237,22 +171,9 @@
     </visual>
   </link>
   <link name="arm_r_link2">
-    <collision>
-      <origin rpy="0 1.5708 0" xyz="0 0 0" />
+    <collision name="ffw_arm_r_link2">
       <geometry>
-        <sphere radius="0.07" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="0 0 -0.15" />
-      <geometry>
-        <cylinder length="0.30" radius="0.07" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="0 0 -0.3" />
-      <geometry>
-        <sphere radius="0.07" />
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_left_right_link2.stl"/>
       </geometry>
     </collision>
     <visual>
@@ -266,6 +187,11 @@
     </visual>
   </link>
   <link name="arm_r_link3">
+    <collision name="ffw_arm_r_link3">
+      <geometry>
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_r_link3.stl"/>
+      </geometry>
+    </collision>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -277,22 +203,9 @@
     </visual>
   </link>
   <link name="arm_r_link4">
-    <collision>
-      <origin rpy="0 0 0" xyz="-0.04 0 0" />
+    <collision name="ffw_arm_r_link4">
       <geometry>
-        <sphere radius="0.07" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="-0.04 0 -0.15" />
-      <geometry>
-        <cylinder length="0.3" radius="0.07" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="-0.04 0 -0.3" />
-      <geometry>
-        <sphere radius="0.07" />
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_r_link4.stl"/>
       </geometry>
     </collision>
     <visual>
@@ -306,6 +219,11 @@
     </visual>
   </link>
   <link name="arm_r_link5">
+    <collision name="ffw_arm_r_link5">
+      <geometry>
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_r_link5.stl"/>
+      </geometry>
+    </collision>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -317,6 +235,11 @@
     </visual>
   </link>
   <link name="arm_r_link6">
+    <collision name="ffw_arm_r_link6">
+      <geometry>
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_r_link6.stl"/>
+      </geometry>
+    </collision>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -328,6 +251,11 @@
     </visual>
   </link>
   <link name="arm_r_link7">
+    <collision name="ffw_arm_r_link7">
+      <geometry>
+        <mesh filename="package://ffw_description/meshes/collision/ffw/arm_r_link7.stl"/>
+      </geometry>
+    </collision>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -343,26 +271,13 @@
         <box size="0.023 0.042 0.042" />
       </geometry>
     </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="0 0 0" />
-      <geometry>
-        <sphere radius="0.085" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="0 0 -0.03" />
-      <geometry>
-        <cylinder length="0.06" radius="0.085" />
-      </geometry>
-    </collision>
-    <collision>
-      <origin rpy="0 0 0" xyz="0 0 -0.06" />
-      <geometry>
-        <sphere radius="0.085" />
-      </geometry>
-    </collision>
   </link>
   <link name="hx5_d20_left_base">
+    <collision name="hx5_left_palm_body">
+      <geometry>
+        <mesh filename="package://ffw_description/meshes/collision/hx5_d20/hx5_d20_left_base.stl"/>
+      </geometry>
+    </collision>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -372,14 +287,13 @@
         <color rgba="0.2 0.2 0.2 1" />
       </material>
     </visual>
-    <collision name="hand_l_envelope">
-      <origin xyz="0.00003378 0.00120753 0.07151500" rpy="0 0 0" />
-      <geometry>
-        <box size="0.06093245 0.11672498 0.16903000" />
-      </geometry>
-    </collision>
   </link>
   <link name="hx5_d20_right_base">
+    <collision name="hx5_right_palm_body">
+      <geometry>
+        <mesh filename="package://ffw_description/meshes/collision/hx5_d20/hx5_d20_right_base.stl"/>
+      </geometry>
+    </collision>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -389,12 +303,6 @@
         <color rgba="0.2 0.2 0.2 1" />
       </material>
     </visual>
-    <collision name="hand_r_envelope">
-      <origin xyz="0.00003881 -0.00120753 0.07151500" rpy="0 0 0" />
-      <geometry>
-        <box size="0.06092238 0.11672498 0.16903000" />
-      </geometry>
-    </collision>
   </link>
   <joint name="lift_joint" type="prismatic">
     <parent link="base_link" />
@@ -539,6 +447,12 @@
     </visual>
   </link>
   <link name="head_link2">
+    <collision name="ffw_head">
+      <origin xyz="-0.0149 0.0001 -0.0477"/>
+      <geometry>
+        <sphere radius="0.124"/>
+      </geometry>
+    </collision>
     <visual>
       <origin rpy="0 0 0" xyz="0 0 0" />
       <geometry>
@@ -548,12 +462,6 @@
         <color rgba="1 1 1 1" />
       </material>
     </visual>
-    <collision>
-      <origin rpy="0 0 0" xyz="0 0 -0.02" />
-      <geometry>
-        <sphere radius="0.1" />
-      </geometry>
-    </collision>
   </link>
   <link name="zed_camera_link" />
   <link name="zed_camera_center">
@@ -1455,5 +1363,22 @@
     <parent link="finger_r_link20" />
     <child link="finger_end_r_link5" />
     <origin rpy="0 0 0" xyz="0.0 0.0 0.02425" />
+  </joint>
+  <link name="lift_link">
+    <!-- The visible mast is part of base_mobile_assy; RViz uses this link's visual material for collisions. -->
+    <visual>
+      <origin xyz="-0.100 0 1.0"/>
+      <geometry><sphere radius="0.0001"/></geometry>
+      <material name="silver"/>
+    </visual>
+    <collision name="lift_rail">
+      <geometry>
+        <mesh filename="package://ffw_description/meshes/collision/ffw/lift_link.stl"/>
+      </geometry>
+    </collision>
+  </link>
+  <joint name="lift_fixed_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="lift_link"/>
   </joint>
 </robot>
