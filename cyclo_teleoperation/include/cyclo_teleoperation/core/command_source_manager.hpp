@@ -35,17 +35,19 @@ class CommandSourceManager
 public:
   using Switch = std::function<void(ControlSource)>;
   CommandSourceManager(
-    rclcpp::Node & node, Switch change, Switch validate, std::function<void()> leader_lost);
+    rclcpp::Node & node, Switch change, Switch validate, std::function<void()> leader_lost,
+    std::function<void(const std::string &)> source_changed);
   ~CommandSourceManager();
   void select(ControlSource source);
   void complete(ControlSource source);
   bool transitioning() const {return pending_ != ControlSource::kNone;}
   bool ready() const;
   ControlSource selected() const {return source_;}
+  const std::string & reportedSource() const {return reported_source_;}
   ControlSource activeSource() const {return active_source_;}
   void startDirect();
   void activateSource(ControlSource source, bool direct);
-  void fail();
+  void fail(const std::string & reason);
   bool modelGranted() const {return model_granted_;}
   void startModel(bool direct);
   void suspendModelOutput();
@@ -57,13 +59,14 @@ public:
   ControlSource finishExit() {exit_pending_ = false; return exit_target_;}
 
 private:
-  void publish(const std::string & value);
+  void publish(const std::string & error = {});
   bool leaderFresh() const;
   void checkLeader();
   rclcpp::Logger logger_;
   Switch change_;
   Switch validate_;
   std::function<void()> leader_lost_;
+  std::function<void(const std::string &)> source_changed_;
   std::chrono::steady_clock::time_point leader_last_seen_{};
   double leader_heartbeat_timeout_ = 1.0;
   bool leader_seen_ = false;
@@ -75,6 +78,7 @@ private:
   bool joint_output_allowed_ = false, exit_pending_ = false;
   ControlSource source_ = ControlSource::kNone;
   ControlSource pending_ = ControlSource::kNone;
+  std::string reported_source_;
   rclcpp::Publisher<std_msgs::msg::String>::SharedPtr publisher_;
   rclcpp::Service<std_srvs::srv::SetBool>::SharedPtr set_service_;
   rclcpp::Service<std_srvs::srv::Trigger>::SharedPtr toggle_service_;
