@@ -23,7 +23,9 @@ This repository provides control packages for the ROBOTIS Physical AI lineup.
 │   │   │   └── ...
 │   │   ├── kinematics/
 │   │   │   └── ...
-│   │   └── retargeting/
+│   │   ├── retargeting/
+│   │   │   └── ...
+│   │   └── refined_retargeting/
 │   │       └── ...
 │   ├── CMakeLists.txt
 │   └── package.xml
@@ -89,7 +91,8 @@ This repository provides control packages for the ROBOTIS Physical AI lineup.
 - `include/cyclo_motion_controller_core/optimization/`: QP definitions and solver interfaces.
 - `src/controllers/`: Controller implementations for AI Worker and OpenManipulator.
 - `src/kinematics/`: Kinematics solver implementation.
-- `src/retargeting/`: Python retargeting utilities, including the ROBOTIS hand retargeter (see [ROBOTIS HX5-D20 Hand Retargeting](#robotis-hx5-d20-hand-retargeting)).
+- `src/retargeting/`: Python retargeting utilities (dex-retargeting based hand retargeting and the robot wrapper used by arm retargeting).
+- `src/refined_retargeting/`: ROBOTIS hand retargeting with a thumb pinch solver (see [ROBOTIS HX5-D20 Hand Retargeting](#robotis-hx5-d20-hand-retargeting)).
 
 `cyclo_motion_controller_ros/`
 
@@ -223,6 +226,8 @@ VR and leader arguments:
 | `leader_urdf_path` | package default | Leader robot URDF used by `controller_type:=leader`. |
 | `arm` | `true` | Enables arm retargeting in `vr` mode. |
 | `hand` | `false` | Enables hand retargeting in `vr` mode. |
+| `hand_retargeter` | `refined` | Hand retargeting node: `refined` (`hand_retargeting`) or `original` (`retargeting_teleop`). |
+| `hand_revision` | `rev3` | Hand model of the refined node, `urdf/hx5_d20_<revision>` of `robotis_hand_description`. |
 
 When `controller_type:=movel` and `start_interactive_marker:=true`, `ai_worker_controller.launch.py` starts two configurable interactive markers:
 
@@ -449,35 +454,50 @@ ros2 launch cyclo_motion_controller_models view_omy_f3m.launch.py
 
 ## ROBOTIS HX5-D20 Hand Retargeting
 
-Retargets a streamed 21-point human hand skeleton (data glove, VR hand tracking, etc.) to the 20 joints of the ROBOTIS HX5-D20 hand. The index to little fingers copy the human joint angles relative to an open-hand calibration; the thumb is solved by IK on the scaled human thumb points, with a pinch term that brings the thumb and the nearest fingertip together. The left and right HX5-D20 models are exact mirror images, so both hands are computed with the left-hand model (`robotis_hand_description` Rev.2 left xacro); right-hand input points and output joint signs are mirrored. The code is in `cyclo_motion_controller_core/src/retargeting/` (`retargeter.py`, `thumb_pinch.py`, `finger_theta.py`, `hand_kinematics.py`).
+Retargets a streamed 21-point human hand skeleton (data glove, VR hand tracking, etc.) to the 20 joints of the ROBOTIS HX5-D20 hand. The index to little fingers copy the human joint angles relative to an open-hand calibration; the thumb is solved by IK on the scaled human thumb tip, with a pinch term that brings the thumb pad and the nearest fingertip pads together. The left and right HX5-D20 models are exact mirror images, so both hands are computed with the left-hand model; right-hand input points and output joint signs are mirrored. The code is in `cyclo_motion_controller_core/src/refined_retargeting/` (`retargeter.py`, `thumb_pinch.py`, `hand_kinematics.py`). The original dex-retargeting hand retargeting stays in `src/retargeting/` (`ros2 run cyclo_motion_controller_ros_py retargeting_teleop`).
 
-**Input**: `(21, 3)` points in metres in MediaPipe order (wrist, then 4 points per finger, thumb first), wrist at the origin, +x out of the palm and +z toward the fingers. The first frame of each hand must be an open hand (calibration). Frames are processed at a fixed 30 Hz. 
+The pad point of each fingertip is where the pad normal through the fingertip frame leaves the fingertip collision mesh, so other hand revisions work without code changes; pass `pad_offsets` to set them by hand.
+
+**Input**: `(21, 3)` points in metres in MediaPipe order (wrist, then 4 points per finger, thumb first), wrist at the origin, +x out of the palm and +z toward the fingers. The first frame of each hand must be an open hand (calibration). Frames are processed at a fixed 30 Hz.
 **Output**: `joint1..20` in radians.
 
 ```bash
 ros2 run cyclo_motion_controller_ros_py hand_retargeting --ros-args -p "sides:=['right']"
 ```
 
-The node subscribes to `/<side>_hand/hand_joint_pos` (`robotis_interfaces/HandJoints`) and publishes `JointTrajectory` on `/leader/joint_trajectory_command_broadcaster_<side>_hand/joint_trajectory`.
-
-Parameters:
+The node subscribes to `/<side>_hand/hand_joint_pos` (`robotis_interfaces/HandJoints`) and publishes `JointTrajectory` on `/leader/joint_trajectory_command_broadcaster_<side>_hand/joint_trajectory`. Publish `std_msgs/Empty` on `/hand_retarget/recalibrate` to recalibrate on the next frame.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
 | `sides` | `['left', 'right']` | Hands to retarget. Each side calibrates on its first message. |
+| `hand_revision` | `rev3` | Uses the left xacro of `urdf/hx5_d20_<revision>` of `robotis_hand_description`. |
+| `description` | `''` | Left-hand xacro or URDF to use instead of `hand_revision`. |
+| `rate` | `30` | Retargeting rate [Hz], live and offline; saved as `fps` in the offline output. |
+| `pinch_near`, `pinch_far` | `0.118`, `0.295` | Human thumb-to-fingertip distance where the pinch term is fully on / starts, in human hand lengths (wrist to middle fingertip along the bones; 0.118 is 20 mm on a 170 mm hand). The thumb turns its bending axis toward the partner from 1.5 times these distances. |
+| `press_mm` | `15` | As the human pinch closes, the robot pad target blends from the scaled human gap to `press_mm` of pad overlap. |
+| `thumb_smoothing` | `0.7` | Share of the new thumb solution taken each frame (1 = no smoothing). |
+| `finger_gain` | `[1, 1, 1]` | Gain on the copied mcp, pip and dip flexion. |
+| `grasp_gate` | `false` | Grasp mode: when the middle to little fingers curl, blend from pad pinching to a power grasp. |
+| `grasp_gate_on_deg`, `grasp_gate_full_deg` | `60`, `85` | Mean summed flexion of the middle, ring and little finger where grasp mode starts / is full. |
+| `grasp_bias_deg` | `8` | Extra flexion of every finger joint at full grasp. |
+| `bag`, `out` | `''`, `qref.npz` | Offline: retarget this ros2 bag instead of the live topic and save `q` to `out`. |
 
-Other tuning parameters (thumb speed, pinch window, grasp gate, finger gains, etc.) are declared with their defaults in `cyclo_motion_controller_ros_py/scripts/hand_retargeting.py` and can be changed there or with `-p <name>:=<value>`.
-
-Publish `std_msgs/Empty` on `/hand_retarget/recalibrate` to recalibrate on the next frame.
-
-The same retargeter can be used offline from Python:
+Every tuning value, including the cost weights, is a field of `PinchConfig` and can be set from Python:
 
 ```python
-from retargeting.retargeter import FingerTuning, HandRetargeter
+from refined_retargeting.retargeter import HandRetargeter, PinchConfig
 
-r = HandRetargeter(description, 'right', finger_tuning=FingerTuning(rate=30.0))
+r = HandRetargeter(description, 'right', pinch=PinchConfig(pinch_far=0.3))
 r.calibrate(open_hand_points)
 q = [r.retarget(points) for points in frames]
+```
+
+The same node retargets a recorded ros2 bag offline when `bag` is set: it samples `/<side>_hand/hand_joint_pos` of the one given side at `rate` Hz, calibrates on the most open frame, writes `q` `(T, 20)` to `out` and exits. The HX5 tennis-ball reference uses grasp mode (`-p grasp_gate:=true`).
+
+```bash
+ros2 bag record -o my_recording /right_hand/hand_joint_pos
+ros2 run cyclo_motion_controller_ros_py hand_retargeting --ros-args -p "sides:=['right']" \
+  -p bag:=my_recording -p out:=my_qref.npz -p grasp_gate:=true
 ```
 
 ## Acknowledgements

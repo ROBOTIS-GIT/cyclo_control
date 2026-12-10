@@ -18,6 +18,10 @@
 
 from __future__ import annotations
 
+import os
+import struct
+import xml.etree.ElementTree as ET
+
 import numpy as np
 import pinocchio as pin
 import xacro
@@ -26,19 +30,10 @@ import xacro
 JOINT_NAMES = [f'finger_l_joint{i}' for i in range(1, 21)]
 WRIST_LINK = 'hx5_d20_left_base'
 TIP_LINKS = [f'finger_end_l_link{f}' for f in range(1, 6)]
-THUMB_IP_LINK = 'finger_l_link4'
-THUMB_MCP_LINK = 'finger_l_link3'
 
 TIP_POINTS = [4, 8, 12, 16, 20]
 THUMB = np.arange(4)
 
-PAD = np.array([
-    [0.0, -0.00375, 0.0125],
-    [0.0125, 0.0, 0.00375],
-    [0.0125, 0.0, 0.00375],
-    [0.0125, 0.0, 0.00375],
-    [0.0125, 0.0, 0.00375],
-])
 PAD_NORMAL_AXIS = [2, 0, 0, 0, 0]
 FLEX_AXIS = [0, 1, 1, 1, 1]
 MIRROR = np.array([1.0, -1.0, 1.0])
@@ -54,15 +49,81 @@ def finger_points(finger: int) -> np.ndarray:
     return np.arange(1 + 4 * finger, 5 + 4 * finger)
 
 
+def _read_stl(path):
+    """Return the triangles (N, 3, 3) of a binary or ASCII STL file."""
+    with open(path, 'rb') as f:
+        b = f.read()
+    if b[:5] == b'solid' and b'facet' in b[:300]:
+        v = [ln.split()[1:] for ln in b.decode().splitlines() if ln.strip().startswith('vertex')]
+        return np.array(v, dtype=float).reshape(-1, 3, 3)
+    n = struct.unpack('<I', b[80:84])[0]
+    record = np.dtype([('n', '<3f4'), ('v', '<9f4'), ('a', '<u2')])
+    rec = np.frombuffer(b[84:84 + 50 * n], dtype=record)
+    return rec['v'].reshape(-1, 3, 3).astype(float)
+
+
+def _resolve(uri):
+    """Return the file path of a package:// or file:// mesh URI."""
+    if uri.startswith('package://'):
+        from ament_index_python.packages import get_package_share_directory
+        package, rel = uri[len('package://'):].split('/', 1)
+        return os.path.join(get_package_share_directory(package), rel)
+    return uri[len('file://'):] if uri.startswith('file://') else uri
+
+
+def _ray_exit(tri, origin, direction):
+    """Return the farthest point where a ray leaves a triangle mesh."""
+    v0, e1, e2 = tri[:, 0], tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0]
+    p = np.cross(direction, e2)
+    det = (e1 * p).sum(1)
+    ok = np.abs(det) > 1e-12
+    inv = np.where(ok, 1.0 / np.where(ok, det, 1.0), 0.0)
+    s = origin - v0
+    u = (s * p).sum(1) * inv
+    q = np.cross(s, e1)
+    v = (q @ direction) * inv
+    t = (e2 * q).sum(1) * inv
+    hit = ok & (u >= 0) & (v >= 0) & (u + v <= 1) & (t > 0)
+    if not hit.any():
+        raise ValueError('the pad normal through the fingertip frame misses the fingertip mesh')
+    return origin + direction * t[hit].max()
+
+
+def pad_offsets_from_meshes(urdf_xml: str) -> np.ndarray:
+    """Return each pad point in its fingertip frame, where the pad normal leaves the mesh."""
+    root = ET.fromstring(urdf_xml)
+    links = {link.get('name'): link for link in root.iter('link')}
+    joints = {j.find('child').get('link'): j for j in root.iter('joint')
+              if j.find('child') is not None}
+    pads = []
+    for tip, axis in zip(TIP_LINKS, PAD_NORMAL_AXIS):
+        joint = joints[tip]
+        origin = joint.find('origin')
+        xyz, rpy = (np.array((origin.get(k, '0 0 0') if origin is not None else '0 0 0').split(),
+                             float) for k in ('xyz', 'rpy'))
+        collision = links[joint.find('parent').get('link')].find('collision')
+        mesh = collision.find('geometry/mesh') if collision is not None else None
+        placed = collision.find('origin') if collision is not None else None
+        if mesh is None or np.any(rpy) or (placed is not None and np.any(np.array(
+                f"{placed.get('xyz', '0 0 0')} {placed.get('rpy', '0 0 0')}".split(), float))):
+            raise ValueError(f'{tip}: need an unrotated tip frame on a mesh collision; '
+                             'pass pad_offsets')
+        tri = _read_stl(_resolve(mesh.get('filename'))) * np.array(
+            mesh.get('scale', '1 1 1').split(), float)
+        pads.append(_ray_exit(tri, xyz, np.eye(3)[axis]) - xyz)
+    return np.array(pads)
+
+
 FINGER_FLEX = np.concatenate([finger_joints(f)[1:] for f in range(1, 5)])
 
 
 class HandKinematics:
     """Forward kinematics, frame Jacobians and pad points of the left ROBOTIS hand."""
 
-    def __init__(self, description: str) -> None:
-        """Load the left-hand xacro or URDF."""
-        self.model = pin.buildModelFromXML(xacro.process_file(str(description)).toxml())
+    def __init__(self, description: str, pad_offsets=None) -> None:
+        """Load the left-hand xacro or URDF; pad points default to the fingertip mesh surfaces."""
+        xml = xacro.process_file(str(description)).toxml()
+        self.model = pin.buildModelFromXML(xml)
         self.data = self.model.createData()
         self.idx = [self.model.joints[self.model.getJointId(n)].idx_q for n in JOINT_NAMES]
         if self.model.nq != 20 or sorted(self.idx) != list(range(20)):
@@ -72,8 +133,8 @@ class HandKinematics:
         frame = self.model.getFrameId
         self.wrist = frame(WRIST_LINK, pin.BODY)
         self.tips = [frame(n, pin.BODY) for n in TIP_LINKS]
-        self.thumb_ip = frame(THUMB_IP_LINK, pin.BODY)
-        self.thumb_mcp = frame(THUMB_MCP_LINK, pin.BODY)
+        self.pads = (pad_offsets_from_meshes(xml) if pad_offsets is None
+                     else np.asarray(pad_offsets, dtype=float).reshape(5, 3))
         self.q = np.zeros(20)
         self._frames = {}
         self.mirror_sign = self._mirror_sign()
@@ -108,17 +169,12 @@ class HandKinematics:
             self._frames[frame_id] = T, Jl
         return self._frames[frame_id]
 
-    def point(self, frame_id, cols, offset=None):
-        """Return the world position of a point in a frame and its Jacobian columns."""
-        T, Jl = self._frame(frame_id)
-        if offset is None:
-            return T.translation.copy(), (T.rotation @ Jl[:3])[:, cols]
-        J = T.rotation @ (Jl[:3] - pin.skew(offset) @ Jl[3:])
-        return T.translation + T.rotation @ offset, J[:, cols]
-
     def pad(self, finger, cols):
         """Return the pad contact point of a finger and its Jacobian columns."""
-        return self.point(self.tips[finger], cols, PAD[finger])
+        T, Jl = self._frame(self.tips[finger])
+        offset = self.pads[finger]
+        J = T.rotation @ (Jl[:3] - pin.skew(offset) @ Jl[3:])
+        return T.translation + T.rotation @ offset, J[:, cols]
 
     def tip_axis(self, finger, axis, cols=None):
         """Return an axis of a fingertip frame and, with cols, its Jacobian columns."""
@@ -151,4 +207,5 @@ __all__ = [
     'TIP_POINTS',
     'finger_joints',
     'finger_points',
+    'pad_offsets_from_meshes',
 ]
