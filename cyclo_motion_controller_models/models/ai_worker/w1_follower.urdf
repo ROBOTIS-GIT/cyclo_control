@@ -75,8 +75,21 @@
         <color rgba="1 1 1 1" />
       </material>
     </visual>
+  </link>
+  <joint name="camera_head_joint" type="fixed">
+    <origin rpy="0 0 0" xyz="0.032705 0 -0.0255" />
+    <parent link="head_link2" />
+    <child link="camera_head_bottom_screw_frame" />
+  </joint>
+  <link name="camera_head_bottom_screw_frame" />
+  <joint name="camera_head_link_joint" type="fixed">
+    <origin rpy="0 0 0" xyz="0.01115 0.0475 0.0145" />
+    <parent link="camera_head_bottom_screw_frame" />
+    <child link="camera_head_link" />
+  </joint>
+  <link name="camera_head_link">
     <visual name="camera_head_link_visual_0">
-      <origin rpy="1.5707963267949 0 1.5707963267949" xyz="0.048505 0 -0.011" />
+      <origin rpy="1.5707963267948966 0 1.5707963267948966" xyz="0.00465 -0.0475 0" />
       <geometry>
         <mesh filename="package://realsense2_description/meshes/d455.stl" scale="0.001 0.001 0.001" />
       </geometry>

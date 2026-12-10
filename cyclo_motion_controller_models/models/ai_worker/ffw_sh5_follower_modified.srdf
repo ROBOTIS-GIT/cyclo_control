@@ -59,7 +59,6 @@
   <disable_collisions link1="arm_l_link1" link2="arm_l_link2" reason="Adjacent" />
   <disable_collisions link1="arm_l_link1" link2="arm_l_link3" reason="Never" />
   <disable_collisions link1="arm_l_link1" link2="arm_l_link4" reason="Never" />
-  <disable_collisions link1="arm_l_link1" link2="arm_l_link5" reason="Never" />
   <disable_collisions link1="arm_l_link1" link2="arm_r_link1" reason="Never" />
   <disable_collisions link1="arm_l_link1" link2="arm_r_link2" reason="Never" />
   <disable_collisions link1="arm_l_link1" link2="arm_r_link3" reason="Never" />

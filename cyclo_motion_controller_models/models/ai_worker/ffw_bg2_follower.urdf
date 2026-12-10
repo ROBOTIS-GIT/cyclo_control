@@ -348,18 +348,18 @@
       </material>
     </visual>
   </link>
-  <joint name="camera_l_joint" type="fixed">
+  <joint name="camera_left_joint" type="fixed">
     <origin rpy="-1.57079632679 1.66678943569 0" xyz="0.108236 -0.021 -0.062552"/>
     <parent link="arm_l_link7"/>
-    <child link="camera_l_bottom_screw_frame"/>
+    <child link="camera_left_bottom_screw_frame"/>
   </joint>
-  <link name="camera_l_bottom_screw_frame"/>
-  <joint name="camera_l_link_joint" type="fixed">
+  <link name="camera_left_bottom_screw_frame"/>
+  <joint name="camera_left_link_joint" type="fixed">
     <origin rpy="0 0 0" xyz="0.01085 0.009 0.021"/>
-    <parent link="camera_l_bottom_screw_frame"/>
-    <child link="camera_l_link"/>
+    <parent link="camera_left_bottom_screw_frame"/>
+    <child link="camera_left_link"/>
   </joint>
-  <link name="camera_l_link">
+  <link name="camera_left_link">
     <visual>
       <origin rpy="1.5707963267948966 0 1.5707963267948966" xyz="0.0038 -0.009 0"/>
       <geometry>
@@ -598,18 +598,18 @@
       </material>
     </visual>
   </link>
-  <joint name="camera_r_joint" type="fixed">
+  <joint name="camera_right_joint" type="fixed">
     <origin rpy="-1.57079632679 1.66678943569 0" xyz="0.108236 -0.021 -0.062552"/>
     <parent link="arm_r_link7"/>
-    <child link="camera_r_bottom_screw_frame"/>
+    <child link="camera_right_bottom_screw_frame"/>
   </joint>
-  <link name="camera_r_bottom_screw_frame"/>
-  <joint name="camera_r_link_joint" type="fixed">
+  <link name="camera_right_bottom_screw_frame"/>
+  <joint name="camera_right_link_joint" type="fixed">
     <origin rpy="0 0 0" xyz="0.01085 0.009 0.021"/>
-    <parent link="camera_r_bottom_screw_frame"/>
-    <child link="camera_r_link"/>
+    <parent link="camera_right_bottom_screw_frame"/>
+    <child link="camera_right_link"/>
   </joint>
-  <link name="camera_r_link">
+  <link name="camera_right_link">
     <visual>
       <origin rpy="1.5707963267948966 0 1.5707963267948966" xyz="0.0038 -0.009 0"/>
       <geometry>

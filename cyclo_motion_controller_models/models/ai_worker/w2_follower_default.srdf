@@ -63,6 +63,7 @@
   <disable_collisions link1="arm_l_link1" link2="arm_l_link5" reason="Never" />
   <disable_collisions link1="arm_l_link2" link2="arm_l_link3" reason="Adjacent" />
   <disable_collisions link1="arm_l_link2" link2="arm_l_link4" reason="Never" />
+  <disable_collisions link1="arm_l_link2" link2="arm_l_link5" reason="Separated over joint range" />
   <disable_collisions link1="arm_l_link3" link2="arm_l_link4" reason="Adjacent" />
   <disable_collisions link1="arm_l_link3" link2="arm_l_link5" reason="Never" />
   <disable_collisions link1="arm_l_link3" link2="arm_l_link6" reason="Never" />
@@ -76,8 +77,10 @@
   <disable_collisions link1="arm_r_link1" link2="arm_r_link2" reason="Adjacent" />
   <disable_collisions link1="arm_r_link1" link2="arm_r_link3" reason="Never" />
   <disable_collisions link1="arm_r_link1" link2="arm_r_link4" reason="Never" />
+  <disable_collisions link1="arm_r_link1" link2="arm_r_link5" reason="Separated over joint range" />
   <disable_collisions link1="arm_r_link2" link2="arm_r_link3" reason="Adjacent" />
   <disable_collisions link1="arm_r_link2" link2="arm_r_link4" reason="Never" />
+  <disable_collisions link1="arm_r_link2" link2="arm_r_link5" reason="Separated over joint range" />
   <disable_collisions link1="arm_r_link3" link2="arm_r_link4" reason="Adjacent" />
   <disable_collisions link1="arm_r_link3" link2="arm_r_link5" reason="Never" />
   <disable_collisions link1="arm_r_link3" link2="arm_r_link6" reason="Never" />
