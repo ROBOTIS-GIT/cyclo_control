@@ -65,10 +65,8 @@ void MoveJMode::onGroupsEnabled(
     if (group.id >= context.group_states.size()) {
       continue;
     }
-    const bool reference_ready = context.reference_ready_on_enable ||
-      containsControlGroup(context.motion_handoff_groups, group.id);
     trajectories_.at(group.id).slow_start.restart(
-      context.group_states[group.id].leader_sequence, !reference_ready);
+      context.group_states[group.id].leader_sequence, !context.reference_ready_on_enable);
   }
 }
 
@@ -79,12 +77,17 @@ void MoveJMode::updateArm(
   const ModeContext & context,
   ModeOutput & output)
 {
-  const auto & indices = group.follower_joint_indices;
+  Eigen::VectorXd start(group.follower_joint_indices.size());
+  Eigen::VectorXd reference(group.follower_joint_indices.size());
+  for (size_t i = 0; i < group.follower_joint_indices.size(); ++i) {
+    const int index = group.follower_joint_indices[i];
+    start[i] = context.follower_position[index];
+    reference[i] = context.leader_reference[index];
+  }
   const bool was_waiting = trajectory.slow_start.waitingForCommand();
   const bool was_active = trajectory.slow_start.active();
   const FixedDurationSlowStartSample slow_start_sample = trajectory.slow_start.update(
-    context.follower_position(indices), context.follower_velocity(indices),
-    context.leader_reference(indices), state.leader_sequence, state.leader_duration,
+    start, reference, state.leader_sequence, state.leader_duration,
     context.now_seconds);
   if (was_waiting && slow_start_sample.active) {
     RCLCPP_INFO(logger_, "%s slow start started: %.3f s",
@@ -92,8 +95,13 @@ void MoveJMode::updateArm(
   } else if (was_active && slow_start_sample.complete) {
     RCLCPP_INFO(logger_, "%s slow-start interpolation completed", group.name.c_str());
   }
+  JointTrajectorySample sample;
+  sample.position = slow_start_sample.position;
+  sample.velocity = slow_start_sample.velocity;
+  sample.active = slow_start_sample.active;
+  sample.complete = slow_start_sample.complete;
   applyJointTrajectoryTracking(
-    group, slow_start_sample, context.follower_position, kp_joint_, tracking_weight_, output);
+    group, sample, context.follower_position, kp_joint_, tracking_weight_, output);
 }
 
 bool MoveJMode::update(const ModeContext & context, ModeOutput & output)
