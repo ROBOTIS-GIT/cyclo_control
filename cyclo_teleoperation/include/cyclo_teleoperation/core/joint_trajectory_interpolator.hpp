@@ -35,6 +35,9 @@ public:
   bool startFixedPose(
     const Eigen::VectorXd & position, const Eigen::VectorXd & velocity,
     const Eigen::VectorXd & target, double now, double duration, double timeout);
+  bool startLiveHandoff(
+    const Eigen::VectorXd & position, const Eigen::VectorXd & velocity,
+    const Eigen::VectorXd & target, double now, double duration);
   bool start(
     const Eigen::VectorXd & start_position,
     const Eigen::VectorXd & target_position,

@@ -19,6 +19,12 @@
 
 namespace cyclo_teleoperation
 {
+namespace
+{
+constexpr double kMaxBrakeTime = 0.12;  // seconds
+constexpr double kMaxLiveHandoffCoast = 0.05;  // radians, reference displacement
+}
+
 void JointTrajectoryInterpolator::reset()
 {
   start_position_.resize(0);
@@ -76,7 +82,6 @@ bool JointTrajectoryInterpolator::startFixedPose(
   }
   // Reference shaping, not a claim about hardware acceleration limits.
   constexpr double kReturnAcceleration = 2.0;  // rad/s^2, after braking
-  constexpr double kMaxBrakeTime = 0.12;  // seconds, for fixed poses only
   brake_times_.setZero(position.size());
   double previous;
   do {
@@ -114,32 +119,29 @@ bool JointTrajectoryInterpolator::startFixedPose(
   return true;
 }
 
-JointTrajectorySample JointTrajectoryInterpolator::sample(const double current_time) const
+bool JointTrajectoryInterpolator::startLiveHandoff(
+  const Eigen::VectorXd & position, const Eigen::VectorXd & velocity,
+  const Eigen::VectorXd & target, const double now, const double duration)
 {
-  auto result = sample(current_time, target_position_);
-  if (!result.active) {
-    return result;
+  // Brake independently of the moving target, and leave the rest of the original
+  // slow-start duration for following it. No old-velocity term survives braking.
+  const double brake = std::min(kMaxBrakeTime, duration / 6.0);
+  if (!start(position, velocity, target, now, duration)) {
+    return false;
   }
-  const double elapsed = std::max(0.0, current_time - start_time_);
-  for (Eigen::Index i = 0; i < brake_times_.size(); ++i) {
-    const double brake = brake_times_[i];
-    if (brake == 0.0) {continue;}
-    const double v = start_velocity_[i];
-    if (elapsed < brake) {
-      const double s = elapsed / brake;
-      // Integrate v * (1 - smoothstep(s)); acceleration is zero at both ends.
-      result.position[i] = start_position_[i] + v * elapsed * (1.0 - s * s * (1.0 - 0.5 * s));
-      result.velocity[i] = v * (1.0 - s) * (1.0 - s) * (1.0 + 2.0 * s);
-    } else {
-      const double stop = start_position_[i] + 0.5 * v * brake;
-      const double delta = target_position_[i] - stop;
-      const double remaining = duration_ - brake;
-      const double s = (elapsed - brake) / remaining;
-      result.position[i] = stop + delta * s * s * s * (10.0 + s * (6.0 * s - 15.0));
-      result.velocity[i] = delta * 30.0 * s * s * (1.0 - s) * (1.0 - s) / remaining;
+  brake_times_.setZero(velocity.size());
+  for (Eigen::Index i = 0; i < velocity.size(); ++i) {
+    if (velocity[i] != 0.0) {
+      // Integral of the braking curve is half the initial velocity times its duration.
+      brake_times_[i] = std::min(brake, 2.0 * kMaxLiveHandoffCoast / std::abs(velocity[i]));
     }
   }
-  return result;
+  return true;
+}
+
+JointTrajectorySample JointTrajectoryInterpolator::sample(const double current_time) const
+{
+  return sample(current_time, target_position_);
 }
 
 JointTrajectorySample JointTrajectoryInterpolator::sample(
@@ -151,22 +153,41 @@ JointTrajectorySample JointTrajectoryInterpolator::sample(
   {
     return result;
   }
-  const double u = std::clamp((current_time - start_time_) / duration_, 0.0, 1.0);
+  const double elapsed = std::max(0.0, current_time - start_time_);
+  const double u = std::clamp(elapsed / duration_, 0.0, 1.0);
   if (u >= 1.0) {
     result.position = target;
     result.velocity.setZero(target.size());
     result.complete = true;
     return result;
   }
-  // Cubic Hermite from the last commanded state to a stationary endpoint.
-  // A live leader supplies the endpoint for this tick; it supplies no velocity.
-  const double remaining = 1.0 - u;
+  // Cubic Hermite for axes that do not need a separate braking phase.
+  const double remaining_fraction = 1.0 - u;
   const auto displacement = target - start_position_;
   result.position = start_position_ + u * u * (3.0 - 2.0 * u) * displacement +
-    duration_ * u * remaining * remaining * start_velocity_;
-  result.velocity = (6.0 * u * remaining / duration_) * displacement +
-    remaining * (1.0 - 3.0 * u) * start_velocity_;
+    duration_ * u * remaining_fraction * remaining_fraction * start_velocity_;
+  result.velocity = (6.0 * u * remaining_fraction / duration_) * displacement +
+    remaining_fraction * (1.0 - 3.0 * u) * start_velocity_;
   result.active = true;
+
+  for (Eigen::Index i = 0; i < brake_times_.size(); ++i) {
+    const double brake = brake_times_[i];
+    if (brake == 0.0) {continue;}
+    const double v = start_velocity_[i];
+    if (elapsed < brake) {
+      const double s = elapsed / brake;
+      // Integrate v * (1 - smoothstep(s)); acceleration is zero at both ends.
+      result.position[i] = start_position_[i] + v * elapsed * (1.0 - s * s * (1.0 - 0.5 * s));
+      result.velocity[i] = v * (1.0 - s) * (1.0 - s) * (1.0 + 2.0 * s);
+    } else {
+      const double stop = start_position_[i] + 0.5 * v * brake;
+      const double delta = target[i] - stop;
+      const double remaining = duration_ - brake;
+      const double s = (elapsed - brake) / remaining;
+      result.position[i] = stop + delta * s * s * s * (10.0 + s * (6.0 * s - 15.0));
+      result.velocity[i] = delta * 30.0 * s * s * (1.0 - s) * (1.0 - s) / remaining;
+    }
+  }
   return result;
 }
 

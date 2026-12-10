@@ -98,7 +98,7 @@ void ModeManager::beginTransition(PoseSequenceManager & poses, const ModeContext
 {
   const auto previous = active_;
   target_ = requested_;
-  paused_presets_ = poses.activePresetGroups();
+  paused_presets_ = poses.movingPresetGroups();
   phase_ = Phase::kIdle;
   deactivate();
   if (previous != 0 && previous != target_ && poses.hasExitPose(previous)) {

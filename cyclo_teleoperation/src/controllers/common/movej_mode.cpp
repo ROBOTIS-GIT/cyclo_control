@@ -65,10 +65,10 @@ void MoveJMode::onGroupsEnabled(
     if (group.id >= context.group_states.size()) {
       continue;
     }
-    const bool reference_ready = context.reference_ready_on_enable ||
-      containsControlGroup(context.motion_handoff_groups, group.id);
+    const bool live_handoff = containsControlGroup(context.motion_handoff_groups, group.id);
+    const bool reference_ready = context.reference_ready_on_enable || live_handoff;
     trajectories_.at(group.id).slow_start.restart(
-      context.group_states[group.id].leader_sequence, !reference_ready);
+      context.group_states[group.id].leader_sequence, !reference_ready, live_handoff);
   }
 }
 

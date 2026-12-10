@@ -22,6 +22,7 @@ namespace cyclo_teleoperation
 namespace
 {
 constexpr double kDurationEpsilon = 1e-6;
+constexpr double kMinimumMovingHandoffDuration = 0.12;
 }
 
 void FixedDurationSlowStart::reset()
@@ -30,16 +31,18 @@ void FixedDurationSlowStart::reset()
   last_sequence_ = 0;
   waiting_for_command_ = false;
   accept_current_reference_ = false;
+  live_handoff_ = false;
   active_ = false;
 }
 
 void FixedDurationSlowStart::restart(
-  const uint64_t current_sequence, const bool wait_for_next_reference)
+  const uint64_t current_sequence, const bool wait_for_next_reference, const bool live_handoff)
 {
   reset();
   last_sequence_ = current_sequence;
   waiting_for_command_ = true;
   accept_current_reference_ = !wait_for_next_reference;
+  live_handoff_ = live_handoff;
 }
 
 FixedDurationSlowStartSample FixedDurationSlowStart::update(
@@ -77,9 +80,16 @@ FixedDurationSlowStartSample FixedDurationSlowStart::update(
     last_sequence_ = command_sequence;
     waiting_for_command_ = false;
     accept_current_reference_ = false;
-    if (command_duration > kDurationEpsilon) {
+    if (live_handoff_ && !start_velocity.isZero(kDurationEpsilon)) {
+      active_ = interpolator_.startLiveHandoff(
+        start_position, start_velocity, current_reference, current_time,
+        std::max(command_duration, kMinimumMovingHandoffDuration));
+    } else if (command_duration > kDurationEpsilon) {
+      // Ordinary enable can run collision avoidance while waiting for a fresh command.
+      // That correction is not motion to inherit for the full slow-start duration.
       active_ = interpolator_.start(
-        start_position, start_velocity, current_reference, current_time, command_duration);
+        start_position, Eigen::VectorXd::Zero(start_position.size()),
+        current_reference, current_time, command_duration);
     }
   } else if (!waiting_for_command_ && command_sequence != last_sequence_) {
     last_sequence_ = command_sequence;
