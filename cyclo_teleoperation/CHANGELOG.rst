@@ -2,6 +2,13 @@
 Changelog for package cyclo_teleoperation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.5.8 (2026-12-11)
+------------------
+* Updated ``/control/status`` whenever the control source changes and kept the 10 Hz ``/source`` heartbeat
+* Reported ``active_arms`` as ``none`` during startup and source handoffs
+* Reported the cause of a failed handoff on ``/control/status`` and returned immediate failures to callers of ``/set_source`` and ``/toggle_source``
+* Contributors: Taehun Lim
+
 0.5.7 (2026-12-07)
 ------------------
 * Restored linear slow start and the previous per-arm pose transition rules to prevent collision-avoidance velocity from seeding a new trajectory

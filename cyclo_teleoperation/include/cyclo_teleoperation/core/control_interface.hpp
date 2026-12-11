@@ -56,6 +56,7 @@ struct ControlStatus
   std::vector<uint8_t> initial_pose_states;
   uint8_t state = kHolding;
   std::string message;
+  std::string control_source;
 };
 
 class ControlInterface
