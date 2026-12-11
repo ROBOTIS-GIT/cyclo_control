@@ -40,6 +40,7 @@ target_include_directories(${PROJECT_NAME}
 )
 
 ament_python_install_package(retargeting PACKAGE_DIR src/retargeting)
+ament_python_install_package(refined_retargeting PACKAGE_DIR src/refined_retargeting)
 
 install(
     TARGETS ${PROJECT_NAME}

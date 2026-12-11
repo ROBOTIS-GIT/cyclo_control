@@ -193,6 +193,19 @@ def generate_launch_description():
             default_value='false',
             description='Whether to run hand retargeting node. Default: false.',
         ),
+        DeclareLaunchArgument(
+            'hand_retargeter',
+            default_value='refined',
+            choices=['refined', 'original'],
+            description='Hand retargeting node: refined (hand_retargeting) or original '
+                        '(retargeting_teleop). Default: refined.',
+        ),
+        DeclareLaunchArgument(
+            'hand_revision',
+            default_value='rev3',
+            description='ROBOTIS hand revision for the refined hand retargeting model '
+                        '(urdf/hx5_d20_<revision>). Default: rev3.',
+        ),
     ]
 
     start_interactive_marker = LaunchConfiguration('start_interactive_marker')
@@ -217,6 +230,8 @@ def generate_launch_description():
     controller_type = LaunchConfiguration('controller_type')
     arm = LaunchConfiguration('arm')
     hand = LaunchConfiguration('hand')
+    hand_retargeter = LaunchConfiguration('hand_retargeter')
+    hand_revision = LaunchConfiguration('hand_revision')
     follower_srdf_path = PythonExpression(
         [
             "'",
@@ -532,6 +547,27 @@ def generate_launch_description():
 
     hand_retargeting_node = Node(
         package='cyclo_motion_controller_ros_py',
+        executable='hand_retargeting',
+        name='hand_retargeting',
+        output='screen',
+        parameters=[{'hand_revision': hand_revision}],
+        condition=IfCondition(
+            PythonExpression(
+                [
+                    "'",
+                    controller_type,
+                    "' == 'vr' and '",
+                    hand,
+                    "' == 'true' and '",
+                    hand_retargeter,
+                    "' == 'refined'",
+                ]
+            )
+        ),
+    )
+
+    original_hand_retargeting_node = Node(
+        package='cyclo_motion_controller_ros_py',
         executable='retargeting_teleop',
         name='retargeting_teleop',
         output='screen',
@@ -542,7 +578,9 @@ def generate_launch_description():
                     controller_type,
                     "' == 'vr' and '",
                     hand,
-                    "' == 'true'",
+                    "' == 'true' and '",
+                    hand_retargeter,
+                    "' == 'original'",
                 ]
             )
         ),
@@ -565,5 +603,6 @@ def generate_launch_description():
             virtual_object_interactive_marker,
             arm_retargeting_node,
             hand_retargeting_node,
+            original_hand_retargeting_node,
         ]
     )

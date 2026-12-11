@@ -2,6 +2,15 @@
 Changelog for package cyclo_motion_controller_ros_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.5.8 (2026-12-10)
+------------------
+* Added the ``hand_retargeting`` node for the refined ROBOTIS hand retargeting, which also retargets a recorded ros2 bag offline; the hand revision (default rev3) and the rate are parameters
+* Contributors: Dayeon Woo
+
+0.5.7 (2026-12-07)
+------------------
+* None
+
 0.5.6 (2026-11-30)
 ------------------
 * None

@@ -26,8 +26,10 @@ constexpr double kDurationEpsilon = 1e-6;
 
 void FixedDurationSlowStart::reset()
 {
-  interpolator_.reset();
+  start_position_.resize(0);
   last_sequence_ = 0;
+  start_time_ = 0.0;
+  duration_ = 0.0;
   waiting_for_command_ = false;
   accept_current_reference_ = false;
   active_ = false;
@@ -49,23 +51,9 @@ FixedDurationSlowStartSample FixedDurationSlowStart::update(
   const double command_duration,
   const double current_time)
 {
-  return update(
-    start_position, Eigen::VectorXd::Zero(start_position.size()), current_reference,
-    command_sequence, command_duration, current_time);
-}
-
-FixedDurationSlowStartSample FixedDurationSlowStart::update(
-  const Eigen::VectorXd & start_position,
-  const Eigen::VectorXd & start_velocity,
-  const Eigen::VectorXd & current_reference,
-  const uint64_t command_sequence,
-  const double command_duration,
-  const double current_time)
-{
   FixedDurationSlowStartSample sample;
   if (
     start_position.size() == 0 || start_position.size() != current_reference.size() ||
-    start_position.size() != start_velocity.size() || !start_velocity.allFinite() ||
     !start_position.allFinite() || !current_reference.allFinite() ||
     !std::isfinite(command_duration) || command_duration < 0.0 ||
     !std::isfinite(current_time))
@@ -78,8 +66,10 @@ FixedDurationSlowStartSample FixedDurationSlowStart::update(
     waiting_for_command_ = false;
     accept_current_reference_ = false;
     if (command_duration > kDurationEpsilon) {
-      active_ = interpolator_.start(
-        start_position, start_velocity, current_reference, current_time, command_duration);
+      start_position_ = start_position;
+      start_time_ = current_time;
+      duration_ = command_duration;
+      active_ = true;
     }
   } else if (!waiting_for_command_ && command_sequence != last_sequence_) {
     last_sequence_ = command_sequence;
@@ -98,8 +88,17 @@ FixedDurationSlowStartSample FixedDurationSlowStart::update(
     return sample;
   }
 
-  sample = interpolator_.sample(current_time, current_reference);
-  active_ = sample.active;
+  const double elapsed = std::max(0.0, current_time - start_time_);
+  const double alpha = std::clamp(elapsed / duration_, 0.0, 1.0);
+  sample.position = (1.0 - alpha) * start_position_ + alpha * current_reference;
+  if (alpha < 1.0) {
+    sample.velocity = (current_reference - start_position_) / duration_;
+    sample.active = true;
+  } else {
+    sample.velocity.setZero(current_reference.size());
+    sample.complete = true;
+    active_ = false;
+  }
   return sample;
 }
 }  // namespace cyclo_teleoperation

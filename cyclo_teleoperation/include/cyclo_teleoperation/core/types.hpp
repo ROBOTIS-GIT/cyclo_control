@@ -168,8 +168,6 @@ struct ModeContext
   // Action groups are enabled by an already validated fresh command. Teleop enable
   // still waits for the next raw sample carrying a valid duration candidate.
   bool reference_ready_on_enable = false;
-  // MoveJ can blend immediately from an interrupted motion with a fresh leader sample.
-  ControlGroupMask motion_handoff_groups = 0;
 };
 
 struct ModeConfiguration

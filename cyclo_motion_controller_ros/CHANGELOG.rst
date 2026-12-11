@@ -2,6 +2,15 @@
 Changelog for package cyclo_motion_controller_ros
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.5.8 (2026-12-10)
+------------------
+* Added the ``hand_retargeter`` launch argument (``refined`` or ``original``) and the ``hand_revision`` launch argument (default ``rev3``) to ``ai_worker_controller.launch.py``
+* Contributors: Dayeon Woo
+
+0.5.7 (2026-12-07)
+------------------
+* None
+
 0.5.6 (2026-11-30)
 ------------------
 * None

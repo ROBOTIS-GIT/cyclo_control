@@ -80,19 +80,12 @@
         <color rgba="0.75 0.75 0.75 1"/>
       </material>
     </visual>
-    <!-- Fixed mast and lower mounting bracket, in the lift STL frame. -->
-    <collision name="lift_mast">
-      <origin xyz="-0.121 0 1.000"/>
+    <!-- <collision>
+      <origin rpy="0 0 0" xyz="0 0 0"/>
       <geometry>
-        <box size="0.094 0.136 1.132"/>
+        <mesh filename="package://ffw_description/meshes/common/follower/ffw_swerve/lift_link.stl" scale="0.001 0.001 0.001"/>
       </geometry>
-    </collision>
-    <collision name="lift_bracket">
-      <origin xyz="-0.164 0 0.370"/>
-      <geometry>
-        <box size="0.184 0.136 0.168"/>
-      </geometry>
-    </collision>
+    </collision> -->
     <inertial>
        <origin xyz="-1.286987800e-01 -1.604580800e-05 8.945601700e-01" />
        <mass value="17.9" />
@@ -138,41 +131,34 @@
         <color rgba="1 1 1 1"/>
       </material>
     </visual>
-    <!-- Overlapping height bands follow the torso STL as it narrows below the shoulders. -->
-    <collision name="torso_shoulders">
-      <origin xyz="-0.002 0 0.011"/>
+    <collision>
+      <origin rpy="0 0.1 0" xyz="-0.03 0 -0.2"/>
       <geometry>
-        <box size="0.194 0.330 0.232"/>
+        <box size="0.2 0.2 0.63"/>
       </geometry>
     </collision>
-    <collision name="torso_chest">
-      <origin xyz="0.012 0 -0.125"/>
+    <collision>
+      <origin rpy="0 0.1 0" xyz="0.01975 0.1 -0.205"/>
       <geometry>
-        <box size="0.154 0.306 0.060"/>
+        <cylinder length="0.63" radius="0.05"/>
       </geometry>
     </collision>
-    <collision name="torso_lower">
-      <origin xyz="0.006 0 -0.1715"/>
+    <collision>
+      <origin rpy="0 0.1 0" xyz="-0.07975 0.1 -0.195"/>
       <geometry>
-        <box size="0.140 0.282 0.053"/>
+        <box size="0.2 0.1 0.63"/>
       </geometry>
     </collision>
-    <collision name="torso_waist">
-      <origin xyz="0.003 0 -0.2115"/>
+    <collision>
+      <origin rpy="0 0.1 0" xyz="0.01975 -0.1 -0.205"/>
       <geometry>
-        <box size="0.132 0.240 0.037"/>
+        <cylinder length="0.63" radius="0.05"/>
       </geometry>
     </collision>
-    <collision name="torso_lower_waist">
-      <origin xyz="0 0 -0.238"/>
+    <collision>
+      <origin rpy="0 0.1 0" xyz="-0.07975 -0.1 -0.195"/>
       <geometry>
-        <box size="0.124 0.216 0.036"/>
-      </geometry>
-    </collision>
-    <collision name="torso_mount">
-      <origin xyz="-0.003 0 -0.270"/>
-      <geometry>
-        <box size="0.118 0.174 0.050"/>
+        <box size="0.2 0.1 0.63"/>
       </geometry>
     </collision>
     <inertial>

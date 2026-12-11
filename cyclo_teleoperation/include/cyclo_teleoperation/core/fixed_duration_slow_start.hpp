@@ -14,13 +14,19 @@
 
 #pragma once
 
-#include <cstdint>
+#include <Eigen/Dense>
 
-#include "cyclo_teleoperation/core/joint_trajectory_interpolator.hpp"
+#include <cstdint>
 
 namespace cyclo_teleoperation
 {
-using FixedDurationSlowStartSample = JointTrajectorySample;
+struct FixedDurationSlowStartSample
+{
+  Eigen::VectorXd position;
+  Eigen::VectorXd velocity;
+  bool active = false;
+  bool complete = false;
+};
 
 class FixedDurationSlowStart
 {
@@ -34,21 +40,16 @@ public:
     uint64_t command_sequence,
     double command_duration,
     double current_time);
-  FixedDurationSlowStartSample update(
-    const Eigen::VectorXd & start_position,
-    const Eigen::VectorXd & start_velocity,
-    const Eigen::VectorXd & current_reference,
-    uint64_t command_sequence,
-    double command_duration,
-    double current_time);
 
   bool waitingForCommand() const {return waiting_for_command_;}
   bool active() const {return active_;}
-  double duration() const {return interpolator_.duration();}
+  double duration() const {return duration_;}
 
 private:
-  JointTrajectoryInterpolator interpolator_;
+  Eigen::VectorXd start_position_;
   uint64_t last_sequence_ = 0;
+  double start_time_ = 0.0;
+  double duration_ = 0.0;
   bool waiting_for_command_ = false;
   bool accept_current_reference_ = false;
   bool active_ = false;

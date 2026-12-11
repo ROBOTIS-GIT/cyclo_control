@@ -2,6 +2,20 @@
 Changelog for package cyclo_motion_controller_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.5.8 (2026-12-10)
+------------------
+* Added ``refined_retargeting``, a new ROBOTIS hand retargeting next to the original ``retargeting``
+* Copied the index to little finger angles from the human hand relative to an open-hand calibration, instead of optimizing fingertip vectors
+* Solved only the thumb with a small per-frame IK that follows the human thumb tip and brings its pad face to face onto the closest finger pads in a pinch
+* Chose the pinch partners from the thumb-fingertip distances, so two- and three-finger pinches need no mode switch
+* Found the fingertip pad points from the collision meshes and scaled the pinch distances by the human hand length, so other hand revisions and hand sizes need no code change
+* Added an optional grasp mode for wrapping an object, in which the robot thumb turns only as far as the human thumb does
+* Contributors: Dayeon Woo
+
+0.5.7 (2026-12-07)
+------------------
+* None
+
 0.5.6 (2026-11-30)
 ------------------
 * None

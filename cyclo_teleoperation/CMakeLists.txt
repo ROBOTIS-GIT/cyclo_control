@@ -160,10 +160,4 @@ ament_export_dependencies(
   cyclo_motion_controller_core Eigen3 geometry_msgs pluginlib rclcpp
   sensor_msgs std_msgs std_srvs trajectory_msgs)
 
-if(BUILD_TESTING)
-  find_package(ament_cmake_gtest REQUIRED)
-  ament_add_gtest(test_motion_handoff test/test_motion_handoff.cpp)
-  target_link_libraries(test_motion_handoff cyclo_teleoperation_runtime)
-endif()
-
 ament_package()
