@@ -177,7 +177,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0"/>
          <geometry>
-         <box size="0.01 0.01 0.01" />
+         <box size="0.001 0.001 0.001" />
          </geometry>
          <material name="red">
          <color rgba="1.0 0.0 0.0 1"/>
@@ -188,7 +188,7 @@
    <joint name="finger_l_joint_e" type="revolute">
       <parent link="hx5_d20_left_base" />
       <child link="finger_l_link5" />
-      <origin xyz="-0.0015 -0.03608 0.09575" rpy="0 0 0" />
+      <origin xyz="-0.0015 -0.03608 0.10275" rpy="0 0 0" />
       <axis xyz="1 0 0" />
       <limit velocity="4.8" effort="1000" lower="-0.6" upper="0.6"/>
       <dynamics damping="0.05" />
@@ -334,7 +334,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0"/>
          <geometry>
-         <box size="0.01 0.01 0.01" />
+         <box size="0.001 0.001 0.001" />
          </geometry>
          <material name="red">
          <color rgba="1.0 0.0 0.0 1"/>
@@ -345,7 +345,7 @@
    <joint name="finger_l_joint_i" type="revolute">
       <parent link="hx5_d20_left_base" />
       <child link="finger_l_link9" />
-      <origin xyz="-0.0015 -0.00908 0.10353" rpy="0 0 0" />
+      <origin xyz="-0.0015 -0.00908 0.11053" rpy="0 0 0" />
       <axis xyz="1 0 0" />
       <limit velocity="4.8" effort="1000" lower="-0.6" upper="0.6"/>
       <dynamics damping="0.05" />
@@ -491,7 +491,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0"/>
          <geometry>
-         <box size="0.01 0.01 0.01" />
+         <box size="0.001 0.001 0.001" />
          </geometry>
          <material name="red">
          <color rgba="1.0 0.0 0.0 1"/>
@@ -502,7 +502,7 @@
    <joint name="finger_l_joint_m" type="revolute">
       <parent link="hx5_d20_left_base" />
       <child link="finger_l_link13" />
-      <origin xyz="-0.0015 0.01792 0.09775" rpy="0 0 0" />
+      <origin xyz="-0.0015 0.01792 0.10475" rpy="0 0 0" />
       <axis xyz="1 0 0" />
       <limit velocity="4.8" effort="1000" lower="-0.6" upper="0.6"/>
       <dynamics damping="0.05" />
@@ -648,7 +648,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0"/>
          <geometry>
-         <box size="0.01 0.01 0.01" />
+         <box size="0.001 0.001 0.001" />
          </geometry>
          <material name="red">
          <color rgba="1.0 0.0 0.0 1"/>
@@ -659,7 +659,7 @@
    <joint name="finger_l_joint_q" type="revolute">
       <parent link="hx5_d20_left_base" />
       <child link="finger_l_link17" />
-      <origin xyz="-0.0015 0.04492 0.07875" rpy="0 0 0" />
+      <origin xyz="-0.0015 0.04492 0.08575" rpy="0 0 0" />
       <axis xyz="1 0 0" />
       <limit velocity="4.8" effort="1000" lower="-0.6" upper="0.6"/>
       <dynamics damping="0.05" />
@@ -805,7 +805,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0"/>
          <geometry>
-         <box size="0.01 0.01 0.01" />
+         <box size="0.001 0.001 0.001" />
          </geometry>
          <material name="red">
          <color rgba="1.0 0.0 0.0 1"/>

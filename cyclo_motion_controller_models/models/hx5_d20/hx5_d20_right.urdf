@@ -4,7 +4,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_base_unit.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_base_unit.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -13,7 +13,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_base_unit.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_base_unit.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -40,7 +40,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_thumb_mcp.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_thumb_mcp.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -49,7 +49,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_thumb_mcp.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_thumb_mcp.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -75,7 +75,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_thumb_mcp2.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_thumb_mcp2.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -84,7 +84,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_thumb_mcp2.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_thumb_mcp2.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -110,7 +110,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_thumb_ip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_thumb_ip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -119,17 +119,17 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_thumb_ip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_thumb_ip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
          </material>
       </collision>
       <inertial>
-         <origin xyz="1.0146203e-04 -1.1343515e-02 4.0805550e-06" />
+         <origin xyz="-1.0146203e-04 1.1343515e-02 4.0805550e-06" />
          <mass value="3.4689700e-02" />
-         <inertia ixx="5.0370173e-06" ixy="1.1035638e-07" ixz="5.4161055e-10"
-         iyy="2.2580703e-06" iyz="-8.5483839e-10"
+         <inertia ixx="5.0370173e-06" ixy="1.1035638e-07" ixz="-5.4161055e-10"
+         iyy="2.2580703e-06" iyz="8.5483839e-10"
          izz="5.4029785e-06" />
       </inertial>
    </link>
@@ -145,7 +145,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_thumb_tip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_thumb_tip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -154,7 +154,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_thumb_tip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_thumb_tip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -177,7 +177,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0"/>
          <geometry>
-         <box size="0.01 0.01 0.01" />
+         <box size="0.001 0.001 0.001" />
          </geometry>
          <material name="red">
          <color rgba="1.0 0.0 0.0 1"/>
@@ -188,7 +188,7 @@
    <joint name="finger_r_joint_e" type="revolute">
       <parent link="hx5_d20_right_base" />
       <child link="finger_r_link5" />
-      <origin xyz="-0.0015 0.03608 0.09575" rpy="0 0 0" />
+      <origin xyz="-0.0015 0.03608 0.10275" rpy="0 0 0" />
       <axis xyz="1 0 0" />
       <limit velocity="4.8" effort="1000" lower="-0.6" upper="0.6"/>
       <dynamics damping="0.05" />
@@ -197,7 +197,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -206,7 +206,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -232,7 +232,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -241,7 +241,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -267,7 +267,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -276,7 +276,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -302,7 +302,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -311,7 +311,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -334,7 +334,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0"/>
          <geometry>
-         <box size="0.01 0.01 0.01" />
+         <box size="0.001 0.001 0.001" />
          </geometry>
          <material name="red">
          <color rgba="1.0 0.0 0.0 1"/>
@@ -345,7 +345,7 @@
    <joint name="finger_r_joint_i" type="revolute">
       <parent link="hx5_d20_right_base" />
       <child link="finger_r_link9" />
-      <origin xyz="-0.0015 0.00908 0.10353" rpy="0 0 0" />
+      <origin xyz="-0.0015 0.00908 0.11053" rpy="0 0 0" />
       <axis xyz="1 0 0" />
       <limit velocity="4.8" effort="1000" lower="-0.6" upper="0.6"/>
       <dynamics damping="0.05" />
@@ -354,7 +354,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -363,7 +363,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -389,7 +389,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -398,7 +398,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -424,7 +424,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -433,7 +433,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -459,7 +459,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -468,7 +468,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -491,7 +491,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0"/>
          <geometry>
-         <box size="0.01 0.01 0.01" />
+         <box size="0.001 0.001 0.001" />
          </geometry>
          <material name="red">
          <color rgba="1.0 0.0 0.0 1"/>
@@ -502,7 +502,7 @@
    <joint name="finger_r_joint_m" type="revolute">
       <parent link="hx5_d20_right_base" />
       <child link="finger_r_link13" />
-      <origin xyz="-0.0015 -0.01792 0.09775" rpy="0 0 0" />
+      <origin xyz="-0.0015 -0.01792 0.10475" rpy="0 0 0" />
       <axis xyz="1 0 0" />
       <limit velocity="4.8" effort="1000" lower="-0.6" upper="0.6"/>
       <dynamics damping="0.05" />
@@ -511,7 +511,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -520,7 +520,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -546,7 +546,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -555,7 +555,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -581,7 +581,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -590,7 +590,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -616,7 +616,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -625,7 +625,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -648,7 +648,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0"/>
          <geometry>
-         <box size="0.01 0.01 0.01" />
+         <box size="0.001 0.001 0.001" />
          </geometry>
          <material name="red">
          <color rgba="1.0 0.0 0.0 1"/>
@@ -659,7 +659,7 @@
    <joint name="finger_r_joint_q" type="revolute">
       <parent link="hx5_d20_right_base" />
       <child link="finger_r_link17" />
-      <origin xyz="-0.0015 -0.04492 0.07875" rpy="0 0 0" />
+      <origin xyz="-0.0015 -0.04492 0.08575" rpy="0 0 0" />
       <axis xyz="1 0 0" />
       <limit velocity="4.8" effort="1000" lower="-0.6" upper="0.6"/>
       <dynamics damping="0.05" />
@@ -668,7 +668,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -677,7 +677,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_mcp.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -703,7 +703,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -712,7 +712,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_pip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -738,7 +738,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -747,7 +747,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_dip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -773,7 +773,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -782,7 +782,7 @@
       <collision>
          <origin xyz="0 0 0" rpy="0 0 0" />
          <geometry>
-            <mesh filename="package://ffw_description/meshes/common/hx5_d20/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
+            <mesh filename="package://cyclo_motion_controller_models/models/hx5_d20/meshes/hx5_d20_right/hx5_d20_finger_tip.stl" scale="0.001 0.001 0.001" />
          </geometry>
          <material name="grey">
             <color rgba="0.2 0.2 0.2 1" />
@@ -805,7 +805,7 @@
       <visual>
          <origin xyz="0 0 0" rpy="0 0 0"/>
          <geometry>
-         <box size="0.01 0.01 0.01" />
+         <box size="0.001 0.001 0.001" />
          </geometry>
          <material name="red">
          <color rgba="1.0 0.0 0.0 1"/>
