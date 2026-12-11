@@ -147,6 +147,7 @@ void AIWorkerControlInterface::publishStatus(const ControlStatus & input)
     return;
   }
   robotis_interfaces::msg::ControlModeStatus status;
+  status.control_source = input.control_source;
   status.transition_id = input.transition_id;
   status.requested_control_mode = input.requested_control_mode;
   status.active_control_mode = input.active_control_mode;

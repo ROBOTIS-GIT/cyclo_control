@@ -2,6 +2,10 @@
 Changelog for package cyclo_motion_controller_models
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.5.8 (2026-12-11)
+------------------
+* None
+
 0.5.7 (2026-12-07)
 ------------------
 * Restored the SG2 torso and lift geometry and collision pairs from before PR #40
