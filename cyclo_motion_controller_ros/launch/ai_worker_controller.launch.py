@@ -195,16 +195,16 @@ def generate_launch_description():
         ),
         DeclareLaunchArgument(
             'hand_retargeter',
-            default_value='refined',
+            default_value='original',
             choices=['refined', 'original'],
             description='Hand retargeting node: refined (hand_retargeting) or original '
-                        '(retargeting_teleop). Default: refined.',
+                        '(retargeting_teleop). Default: original.',
         ),
         DeclareLaunchArgument(
             'hand_revision',
-            default_value='rev3',
+            default_value='rev2',
             description='ROBOTIS hand revision for the refined hand retargeting model '
-                        '(urdf/hx5_d20_<revision>). Default: rev3.',
+                        '(urdf/hx5_d20_<revision>). Default: rev2.',
         ),
     ]
 

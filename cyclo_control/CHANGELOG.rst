@@ -4,7 +4,9 @@ Changelog for package cyclo_control
 
 0.5.8 (2026-12-10)
 ------------------
-* Added the refined ROBOTIS HX5-D20 hand retargeting next to the original hand retargeting, selectable with the ``hand_retargeter`` launch argument
+* Added ``refined_retargeting`` with open-hand calibration, finger-angle tracking, and thumb IK
+* Added ``hand_retargeter`` and ``hand_revision`` launch arguments (defaults: ``original`` and ``rev2``)
+* Added configurable hand revision and retargeting rate
 * Contributors: Dayeon Woo
 
 0.5.7 (2026-12-07)

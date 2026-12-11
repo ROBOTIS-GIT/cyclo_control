@@ -226,8 +226,8 @@ VR and leader arguments:
 | `leader_urdf_path` | package default | Leader robot URDF used by `controller_type:=leader`. |
 | `arm` | `true` | Enables arm retargeting in `vr` mode. |
 | `hand` | `false` | Enables hand retargeting in `vr` mode. |
-| `hand_retargeter` | `refined` | Hand retargeting node: `refined` (`hand_retargeting`) or `original` (`retargeting_teleop`). |
-| `hand_revision` | `rev3` | Hand model of the refined node, `urdf/hx5_d20_<revision>` of `robotis_hand_description`. |
+| `hand_retargeter` | `original` | Hand retargeting node: `refined` (`hand_retargeting`) or `original` (`retargeting_teleop`). |
+| `hand_revision` | `rev2` | Hand model of the refined node, `urdf/hx5_d20_<revision>` of `robotis_hand_description`. The original node uses the bundled rev2 models. |
 
 When `controller_type:=movel` and `start_interactive_marker:=true`, `ai_worker_controller.launch.py` starts two configurable interactive markers:
 
