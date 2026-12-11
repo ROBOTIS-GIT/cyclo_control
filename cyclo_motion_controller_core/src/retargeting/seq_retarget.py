@@ -104,7 +104,7 @@ class ROBOTISHandRetargeter:
         joint_limits = robot.joint_limits[self.optimizer.idx_pin2target]
         self.optimizer.set_joint_limit(joint_limits)
         self.joint_limits = joint_limits
-        self.last_qpos = joint_limits.mean(1).astype(np.float32)
+        self.last_qpos = np.zeros(self.optimizer.opt_dof, dtype=np.float32)
 
     def retarget(self, mediapipe_pose: np.ndarray) -> RetargetingResult:
         """Convert a MediaPipe hand pose into robot joint targets."""
@@ -143,15 +143,15 @@ class ROBOTISHandRetargeter:
         )
 
     def _compute_robot_finger_lengths(self, robot: RobotWrapper) -> np.ndarray:
-        """Compute robot wrist-to-fingertip distances at a neutral pose."""
+        """Compute robot wrist-to-fingertip distances with all joints at zero."""
         wrist_idx = robot.get_link_index(self.hx_wrist_link_name)
         tip_indices = [
             robot.get_link_index(name)
             for name in self.hx_finger_tip_link_names
         ]
 
-        neutral_qpos = robot.joint_limits.mean(axis=1)
-        robot.compute_forward_kinematics(neutral_qpos)
+        zero_qpos = np.zeros(robot.dof, dtype=np.float64)
+        robot.compute_forward_kinematics(zero_qpos)
 
         wrist_pos = robot.get_link_pose(wrist_idx)[:3, 3]
         tip_positions = np.array(
@@ -171,10 +171,11 @@ class ROBOTISHandRetargeter:
         return finger_lengths.astype(np.float32)
 
     def _calibrate_scaling(self, mediapipe_pose: np.ndarray) -> None:
-        """Calibrate per-finger scaling from the first observed hand pose."""
+        """Scale the first observed open hand to the robot's zero joint pose."""
         human_lengths = self._compute_human_finger_lengths(mediapipe_pose)
+        # The optimizer multiplies human vectors by these scaling factors.
         self.finger_scaling = (
-            human_lengths / (self.robot_finger_lengths + 1e-6)
+            self.robot_finger_lengths / (human_lengths + 1e-6)
         )
 
         self.optimizer.finger_scaling = self.finger_scaling
