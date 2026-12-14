@@ -883,10 +883,7 @@ private:
     modes_.retarget(*pose_sequences_);
     requested_groups_ = enabled;
     for (const auto & group : robot_teleoperation_->modeConfiguration().control_groups) {
-      if (
-        group.id < request.preset_ids.size() &&
-        request.preset_ids[group.id] != 0)
-      {
+      if (containsControlGroup(preset_target, group.id)) {
         selected_preset_ids_[group.id] = request.preset_ids[group.id];
       }
     }
