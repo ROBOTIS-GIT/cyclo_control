@@ -16,30 +16,35 @@
 #include <utility>
 #include <chrono>
 #include <cmath>
+#include <robotis_interfaces/msg/control_mode_status.hpp>
 #include "cyclo_teleoperation/core/runtime_ownership.hpp"
 
 namespace cyclo_teleoperation
 {
 namespace
 {
-// Display names only; the /source wire values remain unchanged.
-const char * controlSourceLogName(const ControlSource source)
+using ControlModeStatus = robotis_interfaces::msg::ControlModeStatus;
+
+const std::string & controlSourceValue(const ControlSource source)
 {
   switch (source) {
     case ControlSource::kTeleoperation:
-      return "teleop";
+      return ControlModeStatus::CONTROL_SOURCE_TELEOP;
     case ControlSource::kModelAction:
-      return "external";
+      return ControlModeStatus::CONTROL_SOURCE_MODEL_ACTION;
     default:
-      return "none";
+      return ControlModeStatus::CONTROL_SOURCE_NONE;
   }
 }
+
 }  // namespace
 
 CommandSourceManager::CommandSourceManager(
-  rclcpp::Node & node, Switch change, Switch validate, std::function<void()> leader_lost)
+  rclcpp::Node & node, Switch change, Switch validate, std::function<void()> leader_lost,
+  std::function<void(const std::string &)> source_changed)
 : logger_(node.get_logger()), change_(std::move(change)), validate_(std::move(validate)),
   leader_lost_(std::move(leader_lost)),
+  source_changed_(std::move(source_changed)),
   ownership_(std::make_unique<RuntimeOwnership>(node, "/source"))
 {
   rcl_interfaces::msg::ParameterDescriptor descriptor;
@@ -61,9 +66,7 @@ CommandSourceManager::CommandSourceManager(
   heartbeat_ = node.create_wall_timer(std::chrono::milliseconds(100), [this]() {
         ownership_->check();
         checkLeader();
-        publish(transitioning() ? "switching" : source_ ==
-        ControlSource::kTeleoperation ? "teleop" :
-      source_ == ControlSource::kModelAction ? "model_action" : "none");
+        publish();
   });
   set_service_ = node.create_service<std_srvs::srv::SetBool>(
     "/set_source", [this](const std::shared_ptr<std_srvs::srv::SetBool::Request> request,
@@ -108,19 +111,17 @@ void CommandSourceManager::checkLeader()
     return;
   }
   RCLCPP_WARN(logger_,
-    "Leader heartbeat lost for %.2f s; stopping teleoperation and returning source to external",
-    leader_heartbeat_timeout_);
+    "Leader heartbeat lost for %.2f s; stopping teleoperation and returning source to %s",
+    leader_heartbeat_timeout_, ControlModeStatus::CONTROL_SOURCE_MODEL_ACTION.c_str());
   suspendModelOutput();
   exit_pending_ = false;
   source_ = ControlSource::kNone;
   pending_ = ControlSource::kModelAction;
-  publish("switching");
+  publish();
   try {
     leader_lost_();
-    complete(ControlSource::kModelAction);
   } catch (const std::exception & error) {
-    RCLCPP_ERROR(logger_, "Leader disconnect handoff failed: %s", error.what());
-    fail();
+    fail(std::string("Leader disconnect handoff failed: ") + error.what());
   }
 }
 
@@ -128,7 +129,7 @@ void CommandSourceManager::startDirect()
 {
   // Cold startup does not take command ownership from an existing LG2 publisher.
   pending_ = ControlSource::kModelAction;
-  publish("switching");
+  publish();
 }
 
 void CommandSourceManager::activateSource(ControlSource source, bool direct)
@@ -144,12 +145,14 @@ void CommandSourceManager::suspendModelOutput()
   joint_output_allowed_ = false;
 }
 
-void CommandSourceManager::fail()
+void CommandSourceManager::fail(const std::string & reason)
 {
   suspendModelOutput();
   active_source_ = ControlSource::kNone;
   exit_pending_ = false;
-  complete(ControlSource::kNone);
+  source_ = ControlSource::kNone;
+  pending_ = ControlSource::kNone;
+  publish(reason);
 }
 
 void CommandSourceManager::startModel(bool direct)
@@ -166,11 +169,21 @@ bool CommandSourceManager::jointOutputAllowed() const
 
 bool CommandSourceManager::ready() const {return ownership_->ready();}
 
-void CommandSourceManager::publish(const std::string & value)
+void CommandSourceManager::publish(const std::string & error)
 {
   std_msgs::msg::String message;
-  message.data = ready() ? value : "starting";
+  if (!ready()) {
+    message.data = ControlModeStatus::CONTROL_SOURCE_STARTING;
+  } else if (transitioning()) {
+    message.data = ControlModeStatus::CONTROL_SOURCE_SWITCHING;
+  } else {
+    message.data = controlSourceValue(source_);
+  }
   publisher_->publish(message);
+  if (reported_source_ != message.data || !error.empty()) {
+    reported_source_ = message.data;
+    source_changed_(error);
+  }
 }
 
 void CommandSourceManager::select(const ControlSource source)
@@ -182,20 +195,24 @@ void CommandSourceManager::select(const ControlSource source)
     throw std::runtime_error("A source transition is already in progress");
   }
   if (source == source_) {
-    RCLCPP_INFO(logger_, "Control source unchanged: %s", controlSourceLogName(source));
+    RCLCPP_INFO(logger_, "Control source unchanged: %s", controlSourceValue(source).c_str());
     return;
   }
   validate_(source);
   RCLCPP_INFO(logger_, "Control source change accepted: %s -> %s",
-    controlSourceLogName(source_), controlSourceLogName(source));
+    controlSourceValue(source_).c_str(), controlSourceValue(source).c_str());
   source_ = ControlSource::kNone;
   pending_ = source;
-  publish("switching");
+  publish();
   try {
     change_(source);
-  } catch (...) {
-    complete(ControlSource::kNone);
+  } catch (const std::exception & error) {
+    fail(std::string("Control source change failed: ") + error.what());
     throw;
+  } catch (...) {
+    const std::runtime_error error("Control source change failed with an unknown exception");
+    fail(error.what());
+    throw error;
   }
 }
 
@@ -203,8 +220,7 @@ void CommandSourceManager::complete(const ControlSource source)
 {
   source_ = source;
   pending_ = ControlSource::kNone;
-  publish(source == ControlSource::kTeleoperation ? "teleop" :
-    source == ControlSource::kModelAction ? "model_action" : "none");
-  RCLCPP_INFO(logger_, "Control source: %s", controlSourceLogName(source));
+  publish();
+  RCLCPP_INFO(logger_, "Control source: %s", controlSourceValue(source).c_str());
 }
 }  // namespace cyclo_teleoperation

@@ -117,7 +117,7 @@ target_link_libraries(cyclo_teleoperation_node_runtime
   Eigen3::Eigen
 )
 ament_target_dependencies(cyclo_teleoperation_node_runtime
-  geometry_msgs pluginlib rclcpp sensor_msgs std_msgs std_srvs trajectory_msgs)
+  geometry_msgs pluginlib rclcpp robotis_interfaces sensor_msgs std_msgs std_srvs trajectory_msgs)
 
 # Both input sources share one process and switch through the source interface.
 add_executable(cyclo_teleoperation_node src/cyclo_teleoperation_main.cpp)
@@ -159,6 +159,5 @@ ament_export_targets(cyclo_teleoperationTargets HAS_LIBRARY_TARGET)
 ament_export_dependencies(
   cyclo_motion_controller_core Eigen3 geometry_msgs pluginlib rclcpp
   sensor_msgs std_msgs std_srvs trajectory_msgs)
-
 
 ament_package()
