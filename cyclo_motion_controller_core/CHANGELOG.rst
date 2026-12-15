@@ -2,10 +2,14 @@
 Changelog for package cyclo_motion_controller_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-0.5.8 (2026-12-10)
+0.5.9 (2026-12-15)
 ------------------
 * Added ``refined_retargeting`` with open-hand calibration, finger-angle tracking, and thumb IK
 * Contributors: Dayeon Woo
+
+0.5.8 (2026-12-11)
+------------------
+* None
 
 0.5.7 (2026-12-07)
 ------------------

@@ -45,25 +45,6 @@
 
 namespace cyclo_teleoperation
 {
-namespace
-{
-// Preserve status/service text on the wire; only human-readable log labels change.
-std::string controlLogMessage(std::string message)
-{
-  for (const auto & label : {
-        std::make_pair("Direct model joint", "Direct external joint"),
-        std::make_pair("Model pose", "External pose"),
-        std::make_pair("Model action", "External control")})
-  {
-    const auto offset = message.find(label.first);
-    if (offset != std::string::npos) {
-      message.replace(offset, std::char_traits<char>::length(label.first), label.second);
-    }
-  }
-  return message;
-}
-}  // namespace
-
 class TeleoperationNode : public rclcpp::Node
 {
 public:
@@ -76,7 +57,8 @@ public:
     source_manager_ = std::make_unique<CommandSourceManager>(*this,
         [this](ControlSource source) {beginSourceSwitch(source);},
         [this](ControlSource) {validateSourceSwitch();},
-        [this]() {handleLeaderDisconnect();});
+        [this]() {handleLeaderDisconnect();},
+        [this](const std::string & error) {onSourceChanged(error);});
     const auto robot_plugin = get_parameter("robot.plugin").as_string();
     if (robot_plugin.empty() || !robot_loader_.isClassAvailable(robot_plugin)) {
       throw std::runtime_error(
@@ -226,16 +208,16 @@ private:
     }
   }
 
-  void failSourceSwitch(const std::string & reason, const char * operation = nullptr)
+  void onSourceChanged(const std::string & error)
   {
-    RCLCPP_ERROR(get_logger(), "%s failed: %s; control source set to none",
-      operation ? operation :
-      source_manager_->transitioning() ? "Control source change" : "External control update",
-      controlLogMessage(reason).c_str());
+    if (error.empty()) {
+      publishCurrentStatus();
+      return;
+    }
     setLeaderActionEnabled(false);
     modes_.deactivate();
     modes_.cancelTransition(*pose_sequences_);
-    source_manager_->fail();
+    publishStatus(ControlStatus::kError, error);
   }
 
   void beginSourceSwitch(const ControlSource target)
@@ -243,7 +225,19 @@ private:
     source_manager_->suspendModelOutput();
     publishHandoffHold();
     source_manager_->allowJointOutput(source() == ControlSource::kTeleoperation);
-    beginSourceSwitchAfterStop(target);
+    if (source() == ControlSource::kTeleoperation && modes_.ready() &&
+      pose_sequences_->hasExitPose(modes_.active()))
+    {
+      const auto departing_mode = modes_.active();
+      setLeaderActionEnabled(false);
+      modes_.deactivate();
+      if (!pose_sequences_->startExitPose(departing_mode, makeContext(0))) {
+        throw std::runtime_error("Cannot start source exit pose");
+      }
+      source_manager_->waitForExit(target);
+    } else {
+      switchSource(target);
+    }
   }
 
   ControlSource source() const {return source_manager_->activeSource();}
@@ -259,27 +253,6 @@ private:
   }
 
   bool isDirectModelJoint() const {return source_manager_->direct();}
-
-  void beginSourceSwitchAfterStop(const ControlSource target)
-  {
-    try {
-      if (source() == ControlSource::kTeleoperation && modes_.ready() &&
-        pose_sequences_->hasExitPose(modes_.active()))
-      {
-        const auto departing_mode = modes_.active();
-        setLeaderActionEnabled(false);
-        modes_.deactivate();
-        if (!pose_sequences_->startExitPose(departing_mode, makeContext(0))) {
-          throw std::runtime_error("Cannot start source exit pose");
-        }
-        source_manager_->waitForExit(target);
-      } else {
-        switchSource(target);
-      }
-    } catch (const std::exception & error) {
-      failSourceSwitch(error.what());
-    }
-  }
 
   void switchSource(const ControlSource source)
   {
@@ -350,7 +323,7 @@ private:
         syncCommandToFeedback();
         feedback_.hold() = robot_teleoperation_->followerPosition();
       } catch (const std::exception & error) {
-        failSourceSwitch(error.what(), "Mode change");
+        source_manager_->fail(std::string("Mode change failed: ") + error.what());
         message = error.what();
         return false;
       }
@@ -439,15 +412,20 @@ private:
       }
       publishCommand(feedback_.position(), &output);
     } catch (const std::exception & error) {
-      RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 1000, "%s",
-        controlLogMessage(error.what()).c_str());
-      modes_.deactivate();
       action_input_->clear();
       active_groups_ = 0;
       feedback_.resetOwnership();
       feedback_.hold() = robot_teleoperation_->followerPosition();
       syncCommandToFeedback();
       publishCommand(feedback_.position());
+      if (source_manager_->transitioning()) {
+        source_manager_->fail(
+          std::string("Model action controller activation failed: ") + error.what());
+      } else {
+        modes_.deactivate();
+        RCLCPP_ERROR_THROTTLE(get_logger(), *get_clock(), 1000, "%s",
+          error.what());
+      }
     }
   }
 
@@ -1080,6 +1058,18 @@ private:
     feedback_.resetCommand(*robot_teleoperation_);
   }
 
+  void handleModeTransitionError(const std::string & reason, bool deactivate_mode = false)
+  {
+    publishCommand(feedback_.hold());
+    if (source_manager_->transitioning()) {
+      source_manager_->fail(reason);
+    } else {
+      if (deactivate_mode) {modes_.deactivate();}
+      modes_.cancelTransition(*pose_sequences_);
+      publishStatus(ControlStatus::kError, reason);
+    }
+  }
+
   bool startRequestedInitialPose()
   {
     try {
@@ -1087,8 +1077,7 @@ private:
       publishStatus(ControlStatus::kLoading, "Preparing requested mode initial pose");
       return true;
     } catch (const std::exception & error) {
-      modes_.cancelTransition(*pose_sequences_);
-      publishStatus(ControlStatus::kError,
+      handleModeTransitionError(
         std::string("Failed to begin initial pose transition: ") + error.what());
       return false;
     }
@@ -1111,8 +1100,7 @@ private:
       modes_.beginTransition(*pose_sequences_, makeContext(0));
       return true;
     } catch (const std::exception & error) {
-      modes_.cancelTransition(*pose_sequences_);
-      publishStatus(ControlStatus::kError,
+      handleModeTransitionError(
         std::string("Failed to begin mode transition: ") + error.what());
       return false;
     }
@@ -1148,13 +1136,10 @@ private:
       RCLCPP_INFO(get_logger(), "Teleop mode %u ready", modes_.active());
       return true;
     } catch (const std::exception & error) {
-      modes_.deactivate();
-      modes_.cancelTransition(*pose_sequences_);
       active_groups_ = 0;
       feedback_.resetOwnership();
-      publishStatus(
-        ControlStatus::kError,
-        std::string("Failed to load mode: ") + error.what());
+      handleModeTransitionError(
+        std::string("Failed to load mode: ") + error.what(), /*deactivate_mode=*/true);
       return false;
     }
   }
@@ -1255,12 +1240,9 @@ private:
     } catch (const std::exception & error) {
       feedback_.hold() = robot_teleoperation_->followerPosition();
       syncCommandToFeedback();
-      modes_.cancelTransition(*pose_sequences_);
-      publishStatus(
-        ControlStatus::kError,
+      handleModeTransitionError(
         std::string(exit_pose ? "Exit" : "Initial") +
         " pose transition failed: " + error.what());
-      publishCommand(feedback_.hold());
       return false;
     }
   }
@@ -1292,14 +1274,12 @@ private:
     }
     feedback_.syncObservedJoints(*robot_teleoperation_);
     if (source_manager_->exitPending()) {
-      if (!updateModePoseTransition(true)) {
-        failSourceSwitch("Exit pose could not be completed");
-      } else if (!pose_sequences_->exitPoseMoving()) {
+      if (updateModePoseTransition(true) && !pose_sequences_->exitPoseMoving()) {
         const auto target = source_manager_->finishExit();
         try {
           switchSource(target);
         } catch (const std::exception & error) {
-          failSourceSwitch(error.what());
+          source_manager_->fail(std::string("Control source change failed: ") + error.what());
         }
       }
       return;
@@ -1309,20 +1289,11 @@ private:
     }
     if (source() == ControlSource::kModelAction) {
       updateModelAction();
-      if (source_manager_->transitioning()) {
-        if (modes_.ready() && source_manager_->modelGranted()) {
-          source_manager_->complete(source());
-        } else {
-          failSourceSwitch("Model action controller could not be activated");
-        }
-      }
       return;
     }
 
     if (modes_.pending() && feedback_.holdInitialized()) {
       if (!modes_.started() && !beginRequestedModeTransition()) {
-        publishCommand(feedback_.hold());
-        if (source_manager_->transitioning()) {failSourceSwitch("Initial pose setup failed");}
         return;
       }
       if (modes_.phase() == ModeManager::Phase::kExitPose) {
@@ -1331,8 +1302,6 @@ private:
           return;
         }
         if (!startRequestedInitialPose()) {
-          publishCommand(feedback_.hold());
-          if (source_manager_->transitioning()) {failSourceSwitch("Initial pose setup failed");}
           return;
         }
       }
@@ -1340,14 +1309,10 @@ private:
         modes_.phase() == ModeManager::Phase::kInitialPose &&
         pose_sequences_->initialPoseMoving())
       {
-        if (!updateModePoseTransition(false) && source_manager_->transitioning()) {
-          failSourceSwitch("Initial pose could not be completed");
-        }
+        updateModePoseTransition(false);
         return;
       }
       if (!activateRequestedMode()) {
-        publishCommand(feedback_.hold());
-        if (source_manager_->transitioning()) {failSourceSwitch("Teleop controller setup failed");}
         return;
       }
       if (source_manager_->transitioning()) {source_manager_->complete(source());}
@@ -1512,16 +1477,21 @@ private:
   void publishStatus(const uint8_t state, const std::string & message)
   {
     // Deduplicate identical errors without hiding a different error shortly afterwards.
-    if (state != last_status_state_for_log_ || message != last_status_message_for_log_) {
+    if (state != last_status_state_ || message != last_status_message_) {
       if (state == ControlStatus::kError) {
-        RCLCPP_ERROR(get_logger(), "%s", controlLogMessage(message).c_str());
+        RCLCPP_ERROR(get_logger(), "%s", message.c_str());
       } else {
-        RCLCPP_DEBUG(get_logger(), "%s", controlLogMessage(message).c_str());
+        RCLCPP_DEBUG(get_logger(), "%s", message.c_str());
       }
-      last_status_state_for_log_ = state;
-      last_status_message_for_log_ = message;
+      last_status_state_ = state;
+      last_status_message_ = message;
     }
-    if (!robot_teleoperation_ || source() == ControlSource::kNone) {
+    publishCurrentStatus();
+  }
+
+  void publishCurrentStatus()
+  {
+    if (!robot_teleoperation_ || source_manager_->reportedSource().empty()) {
       return;
     }
     ControlStatus status;
@@ -1529,7 +1499,8 @@ private:
     status.requested_control_mode = modes_.requested();
     status.active_control_mode = modes_.active();
     status.requested_groups = requested_groups_;
-    status.active_groups = active_groups_;
+    status.active_groups = source_manager_->ready() &&
+      source_manager_->selected() != ControlSource::kNone ? active_groups_ : 0;
     status.preset_ids = selected_preset_ids_;
     status.preset_states.assign(selected_preset_ids_.size(), 0);
     status.initial_pose_states.assign(selected_preset_ids_.size(), 0);
@@ -1545,8 +1516,9 @@ private:
     status.initial_pose_available_groups =
       pose_sequences_ && modes_.ready() ?
       pose_sequences_->initialPoseGroups(modes_.active()) : 0;
-    status.state = state;
-    status.message = message;
+    status.state = last_status_state_;
+    status.message = last_status_message_;
+    status.control_source = source_manager_->reportedSource();
     robot_teleoperation_->publishStatus(status);
   }
 
@@ -1564,8 +1536,8 @@ private:
   uint64_t transition_id_ = 0, next_transition_id_ = 0;
   bool groups_pending_ = false, leader_action_enabled_ = false;
   bool feedback_seen_for_log_ = false;
-  uint8_t last_status_state_for_log_ = 0;
-  std::string last_status_message_for_log_;
+  uint8_t last_status_state_ = ControlStatus::kHolding;
+  std::string last_status_message_;
   bool model_qp_failed_for_log_ = false, pose_qp_failed_for_log_ = false;
   bool teleop_qp_failed_for_log_ = false;
   ControlGroupMask preset_update_pending_groups_ = 0, preset_cancel_pending_groups_ = 0;

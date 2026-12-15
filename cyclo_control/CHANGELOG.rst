@@ -2,12 +2,17 @@
 Changelog for package cyclo_control
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-0.5.8 (2026-12-10)
+0.5.9 (2026-12-15)
 ------------------
 * Added ``refined_retargeting`` with open-hand calibration, finger-angle tracking, and thumb IK
 * Added ``hand_retargeter`` and ``hand_revision`` launch arguments (defaults: ``original`` and ``rev2``)
 * Added configurable hand revision and retargeting rate
 * Contributors: Dayeon Woo
+
+0.5.8 (2026-12-11)
+------------------
+* Published the control source and active arms together on ``/control/status``
+* Contributors: Taehun Lim
 
 0.5.7 (2026-12-07)
 ------------------
