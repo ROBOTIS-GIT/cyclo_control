@@ -2,6 +2,12 @@
 Changelog for package cyclo_motion_controller_models
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-15)
+------------------
+* Update collision shapes, camera frames and self-collision exclusions for all six AI Worker followers
+* Reuse AI Worker and HX5-D20 meshes from ffw_description
+* Contributors: Yeonguk Kim
+
 0.5.8 (2026-12-11)
 ------------------
 * None
