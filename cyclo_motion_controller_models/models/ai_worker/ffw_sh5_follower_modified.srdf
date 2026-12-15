@@ -59,7 +59,6 @@
   <disable_collisions link1="arm_l_link1" link2="arm_l_link2" reason="Adjacent" />
   <disable_collisions link1="arm_l_link1" link2="arm_l_link3" reason="Never" />
   <disable_collisions link1="arm_l_link1" link2="arm_l_link4" reason="Never" />
-  <disable_collisions link1="arm_l_link1" link2="arm_l_link5" reason="Never" />
   <disable_collisions link1="arm_l_link1" link2="arm_r_link1" reason="Never" />
   <disable_collisions link1="arm_l_link1" link2="arm_r_link2" reason="Never" />
   <disable_collisions link1="arm_l_link1" link2="arm_r_link3" reason="Never" />
@@ -134,4 +133,6 @@
   <disable_collisions link1="hx5_d20_right_base" link2="arm_r_link7" reason="Adjacent" />
   <disable_collisions link1="hx5_d20_right_base" link2="camera_right_link" reason="User" />
   <disable_collisions link1="hx5_d20_left_base" link2="hx5_d20_right_base" reason="User" />
+  <disable_collisions link1="lift_link" link2="arm_base_link" reason="Adjacent"/>
+  <disable_collisions link1="head_link2" link2="lift_link" reason="User"/>
 </robot>

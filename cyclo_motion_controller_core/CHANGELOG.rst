@@ -2,6 +2,11 @@
 Changelog for package cyclo_motion_controller_core
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-15)
+------------------
+* Resolve package mesh paths and use convex geometry for AI Worker collision meshes
+* Contributors: Yeonguk Kim
+
 0.5.8 (2026-12-11)
 ------------------
 * None
