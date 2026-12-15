@@ -483,9 +483,10 @@ Each run saves `hand_<side>_<UTC time>[_<operator>].json` in `cyclo_motion_contr
 
 ```bash
 ros2 run cyclo_motion_controller_ros_py hand_retargeting --ros-args -p operator:=user1
+ros2 run cyclo_motion_controller_ros_py hand_retargeting --ros-args -p calibrate:=true -p wait_reactivate:=false  # data glove
 ```
 
-At start the node loads the latest calibration of each hand, of `operator` when given. If there is none, it exits with an error. It subscribes to `/<side>_hand/hand_joint_pos` (`robotis_interfaces/HandJoints`) and publishes `JointTrajectory` on `/leader/joint_trajectory_command_broadcaster_<side>_hand/joint_trajectory` once per new frame, and stops while `/reactivate` is `false`.
+At start the node loads the latest calibration of each hand, of `operator` when given. If there is none, it exits with an error. It subscribes to `/<side>_hand/hand_joint_pos` (`robotis_interfaces/HandJoints`) and publishes `JointTrajectory` on `/leader/joint_trajectory_command_broadcaster_<side>_hand/joint_trajectory` once per new frame, only while `/reactivate` is `true` (`wait_reactivate:=false` ignores `/reactivate`, for data gloves).
 
 | Parameter | Default | Description |
 | --- | --- | --- |
@@ -493,6 +494,8 @@ At start the node loads the latest calibration of each hand, of `operator` when 
 | `operator` | `''` | Use the latest calibration of this operator. |
 | `calibration` | `''` | Use the calibration of this time (`YYYYMMDD-HHMMSSZ`) or this file. |
 | `calibration_dir` | `''` | Folder to use instead of `calibrated/`. |
+| `wait_reactivate` | `true` | Publish only after `true` on `/reactivate`. |
+| `calibrate` | `false` | Calibrate first, as `hand_calibration` does, then retarget with it. |
 | `hand_revision` | `rev3` | Uses the left xacro of `urdf/hx5_d20_<revision>` of `robotis_hand_description`. |
 | `description` | `''` | Left-hand xacro or URDF to use instead of `hand_revision`. |
 | `rate` | `30` | Retargeting rate [Hz], live and offline; saved as `fps` in the offline output. |

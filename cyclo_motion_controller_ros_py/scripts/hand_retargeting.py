@@ -21,7 +21,8 @@ hand_calibration: record each hand held open and save it as
 calibrated/hand_<side>_<UTC time>[_<operator>].json in refined_retargeting (or calibration_dir);
 from a ros2 bag (-p bag:=<dir>), take its most open frame instead.
 hand_retargeting: load the calibration of every side (the latest one, the latest of operator, or
-the given time or file), or stop if one is missing. Live, subscribe
+the given time or file), or stop if one is missing; with -p calibrate:=true, record it first as
+hand_calibration does. Live, subscribe
 to /<side>_hand/hand_joint_pos and publish a joint command for each new frame, at most 30 Hz,
 while teleoperation is on (std_msgs/Bool on reactivate_topic). Offline (-p bag:=<dir>
 -p out:=<npz>), retarget the recorded hand joints of one side sampled at 30 Hz and save them as
@@ -177,8 +178,8 @@ def read_bag(path, side, rate):
 class HandRetargetNode(Node):
     """Retarget the hand joints of each side to ROBOTIS hand commands."""
 
-    def __init__(self):
-        """Read the parameters and build one retargeter per side."""
+    def __init__(self, calibration=None):
+        """Read the parameters and build one retargeter per side; calibration overrides it."""
         super().__init__('hand_retarget')
 
         def param(name, default):
@@ -205,7 +206,7 @@ class HandRetargetNode(Node):
         gain = param('finger_gain', [1.0, 1.0, 1.0])
         self.retargeters = {s: HandRetargeter(description, s, gain, pinch) for s in self.sides}
         directory = param('calibration_dir', '')
-        calibration = param('calibration', '')
+        calibration = calibration or param('calibration', '')
         operator = param('operator', '')
         for s in self.sides:
             path = '?'
@@ -228,8 +229,10 @@ class HandRetargetNode(Node):
         if self.bag:
             return
         self.latest = {}
-        # None until the first reactivate message: publish, as before teleop gating existed
-        self.active = None
+        # teleoperation state from reactivate_topic, off until it turns on (like the VR arm
+        # controller); wait_reactivate:=false ignores it, for inputs that never send it (gloves)
+        self.wait_reactivate = bool(param('wait_reactivate', True))
+        self.active = False
         self.pubs = {s: self.create_publisher(
             JointTrajectory,
             f'/leader/joint_trajectory_command_broadcaster_{s}_hand/joint_trajectory', QOS)
@@ -237,10 +240,14 @@ class HandRetargetNode(Node):
         for s in self.sides:
             self.create_subscription(HandJoints, topic(s),
                                      lambda msg, s=s: self.latest.update({s: points(msg)}), QOS)
-        self.create_subscription(Bool, param('reactivate_topic', '/reactivate'),
-                                 self.reactivate, 10)
+        reactivate_topic = param('reactivate_topic', '/reactivate')
+        self.create_subscription(Bool, reactivate_topic, self.reactivate, 10)
         self.create_timer(1.0 / self.rate, self.tick)
         self.get_logger().info(f'Retargeting {self.sides} at up to {self.rate:g} Hz.')
+        if self.wait_reactivate:
+            self.get_logger().info(
+                f'Waiting for true on {reactivate_topic} to publish hand commands; if '
+                'teleoperation is already on, turn it off and on again.')
 
     def reactivate(self, msg):
         """Start or stop publishing with teleoperation."""
@@ -253,7 +260,7 @@ class HandRetargetNode(Node):
     def tick(self):
         """Retarget the frames that arrived since the last tick and publish the commands."""
         frames, self.latest = self.latest, {}
-        if self.active is False:
+        if self.wait_reactivate and not self.active:
             return
         for side, P in frames.items():
             r = self.retargeters[side]
@@ -307,7 +314,7 @@ class HandCalibrationNode(Node):
                                      lambda msg, s=s: self.latest.update({s: points(msg)}), QOS)
         self.create_timer(1.0 / self.rate, self.tick)
         self.get_logger().info(f'Waiting for tracked hands on {[topic(s) for s in self.sides]}; '
-                               'keep the hands in view of the headset...')
+                               'keep the hands tracked...')
 
     def tick(self):
         """Count down once every hand is seen, then record the open hands and save them."""
@@ -345,8 +352,7 @@ class HandCalibrationNode(Node):
                 self.get_logger().error(
                     f'{s}: {n} of {n + self.lost[s]} received frames tracked; need '
                     f'{self.min_tracked:.0%} and at least {least}.')
-            self.get_logger().error('Nothing saved. Keep the hands in view of the headset '
-                                    'and run hand_calibration again.')
+            self.get_logger().error('Nothing saved. Keep the hands tracked and calibrate again.')
             self.failed = True
             return
         for s in self.sides:
@@ -370,17 +376,24 @@ class HandCalibrationNode(Node):
         self.get_logger().info(f'{side} hand calibration saved: {path} ({frames} frames)')
 
 
-def calibrate_main():
-    """Record and save the open-hand calibration of each hand, then exit."""
-    rclpy.init()
-    node = None
+def record_calibration():
+    """Run hand_calibration in this process; return the time of the saved files, or None."""
+    node = HandCalibrationNode()
     try:
-        node = HandCalibrationNode()
         if node.bag:
             node.calibrate_bag()
         while rclpy.ok() and not node.done and not node.bag:
             rclpy.spin_once(node, timeout_sec=0.1)
-        if node.failed:
+        return None if node.failed else node.stamp
+    finally:
+        node.destroy_node()
+
+
+def calibrate_main():
+    """Record and save the open-hand calibration of each hand, then exit."""
+    rclpy.init()
+    try:
+        if record_calibration() is None:
             sys.exit(1)
     except CalibrationMissing as e:
         print(f'[hand_calibration] {e}', file=sys.stderr)
@@ -388,8 +401,6 @@ def calibrate_main():
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
     finally:
-        if node is not None:
-            node.destroy_node()
         if rclpy.ok():
             rclpy.shutdown()
 
@@ -399,12 +410,25 @@ def main():
     rclpy.init()
     node = None
     try:
-        node = HandRetargetNode()
+        # calibrate:=true records the calibration first and retargets with exactly that one
+        setup = Node('hand_retarget_setup')
+        calibrate = bool(setup.declare_parameter('calibrate', False).value)
+        setup.destroy_node()
+        calibration = None
+        if calibrate:
+            try:
+                calibration = record_calibration()
+            except CalibrationMissing as e:
+                print(f'[hand_calibration] {e}', file=sys.stderr)
+                sys.exit(1)
+            if calibration is None:
+                sys.exit(1)
+        node = HandRetargetNode(calibration)
         if node.bag:
             node.retarget_bag()
         else:
             rclpy.spin(node)
-    except CalibrationMissing:
+    except CalibrationMissing:   # already logged by the node
         sys.exit(1)
     except (KeyboardInterrupt, ExternalShutdownException):
         pass
