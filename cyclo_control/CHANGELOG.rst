@@ -2,6 +2,12 @@
 Changelog for package cyclo_control
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-15)
+------------------
+* Improve per-arm transitions between teleoperation, presets and INIT poses
+* Update AI Worker collision models and reuse meshes from ffw_description
+* Contributors: Yeonguk Kim
+
 0.5.8 (2026-12-11)
 ------------------
 * Published the control source and active arms together on ``/control/status``

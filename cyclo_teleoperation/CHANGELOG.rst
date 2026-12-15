@@ -2,6 +2,13 @@
 Changelog for package cyclo_teleoperation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.0 (2026-12-15)
+------------------
+* Allow each arm to interrupt or resume preset, INIT and MoveJ motions independently
+* Limit the effect of prior velocity during motion changes and start ordinary MoveJ interpolation from rest
+* Queue consecutive READY requests and update preset selections only for targeted arms
+* Contributors: Yeonguk Kim
+
 0.5.8 (2026-12-11)
 ------------------
 * Updated ``/control/status`` whenever the control source changes and kept the 10 Hz ``/source`` heartbeat
