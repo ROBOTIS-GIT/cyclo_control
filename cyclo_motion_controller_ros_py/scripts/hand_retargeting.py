@@ -72,7 +72,8 @@ def points(msg):
 
 
 def tracked(P):
-    """Return whether hand points are a tracked hand: finite, with every finger bone nonzero.
+    """
+    Return whether hand points are a tracked hand: finite, with every finger bone nonzero.
 
     A VR headset that loses a hand keeps publishing it with every point at the wrist (all zero).
     """
