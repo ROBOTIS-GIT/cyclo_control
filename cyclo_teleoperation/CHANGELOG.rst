@@ -2,9 +2,16 @@
 Changelog for package cyclo_teleoperation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-0.5.9 (2026-12-15)
+0.6.1 (2026-12-15)
 ------------------
 * None
+
+0.6.0 (2026-12-15)
+------------------
+* Allow each arm to interrupt or resume preset, INIT and MoveJ motions independently
+* Limit the effect of prior velocity during motion changes and start ordinary MoveJ interpolation from rest
+* Queue consecutive READY requests and update preset selections only for targeted arms
+* Contributors: Yeonguk Kim
 
 0.5.8 (2026-12-11)
 ------------------

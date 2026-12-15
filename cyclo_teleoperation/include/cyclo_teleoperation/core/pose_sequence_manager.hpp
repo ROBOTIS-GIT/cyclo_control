@@ -64,6 +64,9 @@ public:
   void cancelExitPose();
 
   bool hasPreset(uint16_t preset, ControlGroupId group) const;
+  bool canHandoffToPose(
+    uint16_t mode, ControlGroupMask presets, const std::vector<uint16_t> & ids,
+    ControlGroupMask final_initial, const ModeContext & context) const;
   bool startPreset(
     ControlGroupMask groups,
     const std::vector<uint16_t> & preset_ids,

@@ -23,6 +23,8 @@
 
 #include "kinematics/kinematics_solver.hpp"
 
+#include <coal/BVH/BVH_model.h>
+#include <coal/shape/convex.h>
 #include <iostream>
 #include <stdexcept>
 
@@ -48,7 +50,45 @@ KinematicsSolver::KinematicsSolver(const std::string & urdf_path, const std::str
 
   std::clog << "\033[33m" << "Collision model for the robot may not be perfect!" << "\033[0m" <<
     std::endl;
-  pinocchio::urdf::buildGeom(model_, urdf_path, pinocchio::COLLISION, geom_model_);
+  // Also resolve package:// meshes alongside a source or installed models package.
+  std::vector<std::string> package_dirs;
+  for (auto dir = std::filesystem::absolute(urdf_path).parent_path();
+    dir != dir.root_path(); dir = dir.parent_path())
+  {
+    if (std::filesystem::exists(dir / "package.xml")) {
+      package_dirs.push_back(dir.parent_path().string());
+      break;
+    }
+  }
+  pinocchio::urdf::buildGeom(model_, urdf_path, pinocchio::COLLISION, geom_model_, package_dirs);
+  for (auto & object : geom_model_.geometryObjects) {
+    const std::filesystem::path path(object.meshPath);
+    if (path.stem().extension() == ".capsule") {
+      auto mesh = object.geometry;
+      mesh->computeLocalAABB();
+      const auto size = mesh->aabb_local.max_ - mesh->aabb_local.min_;
+      object.geometry = std::make_shared<coal::Capsule>(size.x() / 2, size.z() - size.x());
+      object.geometry->computeLocalAABB();
+      continue;
+    }
+    const auto family = path.parent_path();
+    // The planning STLs in ffw_description/meshes/collision/<family> are convex.
+    // Use their actual vertices, leaving Gazebo and unrelated meshes unchanged.
+    if (path.extension() != ".stl" ||
+      family.parent_path().filename() != "collision" ||
+      family.parent_path().parent_path().filename() != "meshes" ||
+      family.parent_path().parent_path().parent_path().filename() != "ffw_description")
+    {
+      continue;
+    }
+    auto mesh = std::dynamic_pointer_cast<coal::BVHModelBase>(object.geometry);
+    if (!mesh) {
+      throw std::runtime_error("Expected a collision mesh: " + path.string());
+    }
+    mesh->buildConvexRepresentation(false);
+    mesh->convex->computeLocalAABB();
+    object.geometry = mesh->convex;
+  }
 
   geom_model_.addAllCollisionPairs();
 

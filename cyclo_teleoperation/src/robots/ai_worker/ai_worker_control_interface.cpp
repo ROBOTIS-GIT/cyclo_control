@@ -62,15 +62,17 @@ bool AIWorkerControlInterface::configure(
     node_->declare_parameter(status_parameter, "/control/status");
   }
 
-  auto qos = rclcpp::QoS(rclcpp::KeepLast(1)).reliable().transient_local();
+  // Per-arm commands are events; do not replace them with the latest request or replay them.
+  const auto command_qos = rclcpp::QoS(10).reliable();
   command_subscription_ =
     node_->create_subscription<robotis_interfaces::msg::ControlModeCommand>(
-    node_->get_parameter(command_parameter).as_string(), qos,
+    node_->get_parameter(command_parameter).as_string(), command_qos,
     std::bind(
       &AIWorkerControlInterface::commandCallback, this, std::placeholders::_1));
   status_publisher_ =
     node_->create_publisher<robotis_interfaces::msg::ControlModeStatus>(
-    node_->get_parameter(status_parameter).as_string(), qos);
+    node_->get_parameter(status_parameter).as_string(),
+    rclcpp::QoS(1).reliable().transient_local());
   return true;
 }
 

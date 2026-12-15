@@ -227,7 +227,7 @@ VR and leader arguments:
 | `arm` | `true` | Enables arm retargeting in `vr` mode. |
 | `hand` | `false` | Enables hand retargeting in `vr` mode. |
 | `hand_retargeter` | `original` | Hand retargeting node: `refined` (`hand_retargeting`) or `original` (`retargeting_teleop`). |
-| `hand_revision` | `rev2` | Hand model of the refined node, `urdf/hx5_d20_<revision>` of `robotis_hand_description`. The original node uses the bundled rev2 models. |
+| `hand_revision` | `rev2` | Hand model of the refined node, `urdf/hx5_d20_<revision>` of `robotis_hand_description`. The original node uses the included rev2 URDFs with meshes from `ffw_description`. |
 
 When `controller_type:=movel` and `start_interactive_marker:=true`, `ai_worker_controller.launch.py` starts two configurable interactive markers:
 

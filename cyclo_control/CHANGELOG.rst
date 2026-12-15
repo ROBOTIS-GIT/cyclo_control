@@ -2,12 +2,18 @@
 Changelog for package cyclo_control
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-0.5.9 (2026-12-15)
+0.6.1 (2026-12-15)
 ------------------
 * Added ``refined_retargeting`` with open-hand calibration, finger-angle tracking, and thumb IK
 * Added ``hand_retargeter`` and ``hand_revision`` launch arguments (defaults: ``original`` and ``rev2``)
 * Added configurable hand revision and retargeting rate
 * Contributors: Dayeon Woo
+
+0.6.0 (2026-12-15)
+------------------
+* Improve per-arm transitions between teleoperation, presets and INIT poses
+* Update AI Worker collision models and reuse meshes from ffw_description
+* Contributors: Yeonguk Kim
 
 0.5.8 (2026-12-11)
 ------------------
