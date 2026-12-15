@@ -367,7 +367,7 @@
     <child link="arm_l_link7" />
     <origin rpy="0 0 0" xyz="0 0 -0.0885" />
     <axis xyz="1 0 0" />
-    <limit effort="1000" lower="-1.5804" upper="1.8201" velocity="4.8" />
+    <limit effort="1000" lower="-2.0944" upper="1.5804" velocity="4.8" />
     <dynamics damping="0.1" />
   </joint>
   <joint name="arm_r_joint1" type="revolute">
@@ -423,7 +423,7 @@
     <child link="arm_r_link7" />
     <origin rpy="0 0 0" xyz="0 0 -0.0885" />
     <axis xyz="1 0 0" />
-    <limit effort="1000" lower="-1.8201" upper="1.5804" velocity="4.8" />
+    <limit effort="1000" lower="-1.5804" upper="2.0944" velocity="4.8" />
     <dynamics damping="0.1" />
   </joint>
   <joint name="hx5_d20_left_joint" type="fixed">
