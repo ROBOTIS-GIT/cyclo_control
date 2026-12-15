@@ -534,3 +534,5 @@ doc/
 
 **/key.pem
 **/cert.pem
+# ROBOTIS hand retargeting calibrations (per user, saved by hand_calibration)
+cyclo_motion_controller_core/src/refined_retargeting/calibrated/

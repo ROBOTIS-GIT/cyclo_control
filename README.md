@@ -458,18 +458,44 @@ Retargets a streamed 21-point human hand skeleton (data glove, VR hand tracking,
 
 The pad point of each fingertip is where the pad normal through the fingertip frame leaves the fingertip collision mesh, so other hand revisions work without code changes; pass `pad_offsets` to set them by hand.
 
-**Input**: `(21, 3)` points in metres in MediaPipe order (wrist, then 4 points per finger, thumb first), wrist at the origin, +x out of the palm and +z toward the fingers. The first frame of each hand must be an open hand (calibration). Frames are processed at a fixed 30 Hz.
+**Input**: `(21, 3)` points in metres in MediaPipe order (wrist, then 4 points per finger, thumb first), wrist at the origin, +x out of the palm and +z toward the fingers.
 **Output**: `joint1..20` in radians.
 
+### 1. Calibrate
+
+Finger angles are measured from an open hand, so calibrate each hand once before teleoperation. With hand tracking streaming (VR: `/reactivate` `true`), run this and hold the hands open and flat when asked:
+
 ```bash
-ros2 run cyclo_motion_controller_ros_py hand_retargeting --ros-args -p "sides:=['right']"
+ros2 run cyclo_motion_controller_ros_py hand_calibration --ros-args -p "sides:=['left', 'right']" -p operator:=user1
 ```
 
-The node subscribes to `/<side>_hand/hand_joint_pos` (`robotis_interfaces/HandJoints`) and publishes `JointTrajectory` on `/leader/joint_trajectory_command_broadcaster_<side>_hand/joint_trajectory`. Publish `std_msgs/Empty` on `/hand_retarget/recalibrate` to recalibrate on the next frame.
+Each run saves `hand_<side>_<UTC time>[_<operator>].json` in `cyclo_motion_controller_core/src/refined_retargeting/calibrated/` (git-ignored, created when missing; rebuild `cyclo_motion_controller_core` once so the nodes find it). Frames where the hand is not tracked are dropped; if too few are tracked, nothing is saved.
 
 | Parameter | Default | Description |
 | --- | --- | --- |
-| `sides` | `['left', 'right']` | Hands to retarget. Each side calibrates on its first message. |
+| `sides` | `['left', 'right']` | Hands to calibrate. |
+| `operator` | `''` | Name added to the file names (letters, digits, `_`, `-`). |
+| `wait`, `duration` | `3`, `2` | Countdown and recording time [s]. |
+| `calibration_dir` | `''` | Folder to use instead of `calibrated/`. |
+| `bag` | `''` | Take the most open frame of this ros2 bag instead. |
+
+### 2. Retarget
+
+```bash
+ros2 run cyclo_motion_controller_ros_py hand_retargeting --ros-args -p operator:=user1
+ros2 run cyclo_motion_controller_ros_py hand_retargeting --ros-args -p calibrate:=true -p wait_reactivate:=false  # data glove
+```
+
+At start the node loads the latest calibration of each hand, of `operator` when given. If there is none, it exits with an error. It subscribes to `/<side>_hand/hand_joint_pos` (`robotis_interfaces/HandJoints`) and publishes `JointTrajectory` on `/leader/joint_trajectory_command_broadcaster_<side>_hand/joint_trajectory` once per new frame, only while `/reactivate` is `true` (`wait_reactivate:=false` ignores `/reactivate`, for data gloves).
+
+| Parameter | Default | Description |
+| --- | --- | --- |
+| `sides` | `['left', 'right']` | Hands to retarget. |
+| `operator` | `''` | Use the latest calibration of this operator. |
+| `calibration` | `''` | Use the calibration of this time (`YYYYMMDD-HHMMSSZ`) or this file. |
+| `calibration_dir` | `''` | Folder to use instead of `calibrated/`. |
+| `wait_reactivate` | `true` | Publish only after `true` on `/reactivate`. |
+| `calibrate` | `false` | Calibrate first, as `hand_calibration` does, then retarget with it. |
 | `hand_revision` | `rev3` | Uses the left xacro of `urdf/hx5_d20_<revision>` of `robotis_hand_description`. |
 | `description` | `''` | Left-hand xacro or URDF to use instead of `hand_revision`. |
 | `rate` | `30` | Retargeting rate [Hz], live and offline; saved as `fps` in the offline output. |
@@ -492,12 +518,14 @@ r.calibrate(open_hand_points)
 q = [r.retarget(points) for points in frames]
 ```
 
-The same node retargets a recorded ros2 bag offline when `bag` is set: it samples `/<side>_hand/hand_joint_pos` of the one given side at `rate` Hz, calibrates on the most open frame, writes `q` `(T, 20)` to `out` and exits. The HX5 tennis-ball reference uses grasp mode (`-p grasp_gate:=true`).
+The same node retargets a recorded ros2 bag offline when `bag` is set: it samples `/<side>_hand/hand_joint_pos` of the one given side at `rate` Hz, writes `q` `(T, 20)` to `out` and exits. Calibrate on the bag first. The HX5 tennis-ball reference uses grasp mode (`-p grasp_gate:=true`).
 
 ```bash
 ros2 bag record -o my_recording /right_hand/hand_joint_pos
+ros2 run cyclo_motion_controller_ros_py hand_calibration --ros-args -p "sides:=['right']" \
+  -p bag:=my_recording -p operator:=my_recording
 ros2 run cyclo_motion_controller_ros_py hand_retargeting --ros-args -p "sides:=['right']" \
-  -p bag:=my_recording -p out:=my_qref.npz -p grasp_gate:=true
+  -p bag:=my_recording -p operator:=my_recording -p out:=my_qref.npz -p grasp_gate:=true
 ```
 
 ## Acknowledgements
