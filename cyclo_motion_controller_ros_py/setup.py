@@ -33,6 +33,7 @@ setup(
             'arm_retargeting_teleop = scripts.arm_retargeting:main',
             'retargeting_teleop = scripts.teleop_retargeting:main',
             'hand_retargeting = scripts.hand_retargeting:main',
+            'hand_calibration = scripts.hand_retargeting:calibrate_main',
         ],
     },
 )
