@@ -187,7 +187,7 @@ class HandRetargetNode(Node):
 
         self.sides = list(param('sides', ['left', 'right']))
         self.rate = float(param('rate', 30.0))
-        revision = param('hand_revision', 'rev3')
+        revision = param('hand_revision', 'rev2')
         description = param('description', '') or os.path.join(
             get_package_share_directory('robotis_hand_description'),
             'urdf', f'hx5_d20_{revision}', 'hx5_d20_left.xacro')

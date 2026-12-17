@@ -496,7 +496,7 @@ At start the node loads the latest calibration of each hand, of `operator` when 
 | `calibration_dir` | `''` | Folder to use instead of `calibrated/`. |
 | `wait_reactivate` | `true` | Publish only after `true` on `/reactivate`. |
 | `calibrate` | `false` | Calibrate first, as `hand_calibration` does, then retarget with it. |
-| `hand_revision` | `rev3` | Uses the left xacro of `urdf/hx5_d20_<revision>` of `robotis_hand_description`. |
+| `hand_revision` | `rev2` | Uses the left xacro of `urdf/hx5_d20_<revision>` of `robotis_hand_description`. |
 | `description` | `''` | Left-hand xacro or URDF to use instead of `hand_revision`. |
 | `rate` | `30` | Retargeting rate [Hz], live and offline; saved as `fps` in the offline output. |
 | `pinch_near`, `pinch_far` | `0.118`, `0.295` | Human thumb-to-fingertip distance where the pinch term is fully on / starts, in human hand lengths (wrist to middle fingertip along the bones; 0.118 is 20 mm on a 170 mm hand). |
