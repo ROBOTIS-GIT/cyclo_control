@@ -454,7 +454,7 @@ ros2 launch cyclo_motion_controller_models view_omy_f3m.launch.py
 
 ## ROBOTIS HX5-D20 Hand Retargeting
 
-Retargets a streamed 21-point human hand skeleton (data glove, VR hand tracking, etc.) to the 20 joints of the ROBOTIS HX5-D20 hand. The index to little fingers copy the human joint angles relative to an open-hand calibration; the thumb is solved by IK on the scaled human thumb tip, with a pinch term that brings the thumb pad and the nearest fingertip pads together. The left and right HX5-D20 models are exact mirror images, so both hands are computed with the left-hand model; right-hand input points and output joint signs are mirrored. The code is in `cyclo_motion_controller_core/src/refined_retargeting/` (`retargeter.py`, `thumb_pinch.py`, `hand_kinematics.py`). The original dex-retargeting hand retargeting stays in `src/retargeting/` (`ros2 run cyclo_motion_controller_ros_py retargeting_teleop`).
+Retargets a streamed 21-point human hand skeleton (data glove, VR hand tracking, etc.) to the 20 joints of the ROBOTIS HX5-D20 hand. The index to little fingers copy the human joint angles relative to an open-hand calibration; the thumb is solved by IK on the scaled human thumb tip, with a pinch term that brings it into contact with the nearest fingertip. The left and right HX5-D20 models are exact mirror images, so both hands are computed with the left-hand model; right-hand input points and output joint signs are mirrored. The code is in `cyclo_motion_controller_core/src/refined_retargeting/` (`retargeter.py`, `thumb_pinch.py`, `hand_kinematics.py`). The original dex-retargeting hand retargeting stays in `src/retargeting/` (`ros2 run cyclo_motion_controller_ros_py retargeting_teleop`).
 
 The pad point of each fingertip is where the pad normal through the fingertip frame leaves the fingertip collision mesh, so other hand revisions work without code changes; pass `pad_offsets` to set them by hand.
 
@@ -499,8 +499,8 @@ At start the node loads the latest calibration of each hand, of `operator` when 
 | `hand_revision` | `rev3` | Uses the left xacro of `urdf/hx5_d20_<revision>` of `robotis_hand_description`. |
 | `description` | `''` | Left-hand xacro or URDF to use instead of `hand_revision`. |
 | `rate` | `30` | Retargeting rate [Hz], live and offline; saved as `fps` in the offline output. |
-| `pinch_near`, `pinch_far` | `0.118`, `0.295` | Human thumb-to-fingertip distance where the pinch term is fully on / starts, in human hand lengths (wrist to middle fingertip along the bones; 0.118 is 20 mm on a 170 mm hand). The thumb turns its bending axis toward the partner from 1.5 times these distances. |
-| `press_mm` | `15` | As the human pinch closes, the robot pad target blends from the scaled human gap to `press_mm` of pad overlap. |
+| `pinch_near`, `pinch_far` | `0.118`, `0.295` | Human thumb-to-fingertip distance where the pinch term is fully on / starts, in human hand lengths (wrist to middle fingertip along the bones; 0.118 is 20 mm on a 170 mm hand). |
+| `press_mm` | `15` | Pad overlap targeted at a full pinch, at most. |
 | `thumb_smoothing` | `0.7` | Share of the new thumb solution taken each frame (1 = no smoothing). |
 | `finger_gain` | `[1, 1, 1]` | Gain on the copied mcp, pip and dip flexion. |
 | `grasp_gate` | `false` | Grasp mode: when the middle to little fingers curl, blend from pad pinching to a power grasp. |

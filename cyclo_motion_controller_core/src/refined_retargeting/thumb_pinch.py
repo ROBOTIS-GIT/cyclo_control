@@ -18,7 +18,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import NamedTuple, Optional, Tuple
 
 import numpy as np
@@ -186,42 +186,59 @@ class ThumbPinch:
         self.grasp = 0.0
         self.twist_ref = None
         self.tip_prev = None
+        self.reach = None
 
     def solve(self, q_theta: np.ndarray, P: np.ndarray) -> np.ndarray:
         """Return the joint command for a theta-copy pose and hand points."""
         partners = pinch_partners(P, self.cfg, self.hand)
         fc = np.concatenate([finger_joints(p.finger)[1:] for p in partners])
         g = self._grasp_weight(q_theta)
+        face = 1 - (1 - sum(p.share for p in partners if p.finger < 3)) * partners[0].weight
 
         lo, hi = self._bounds(q_theta, fc, g)
-        x0 = np.clip(np.concatenate([self.thumb, self.offset[fc]]), lo + 1e-9, hi - 1e-9)
-        cost = _PinchCost(
-            self.kin, self.cfg, q_theta, fc, x0, target=P[4] * self.scale[0],
-            contact=self._contact_terms(P, partners, g),
-            twist=self._twist_term(q_theta, partners, fc, x0, g),
-            posture=-np.maximum(_thumb_bend(P) - self.open_bend, 0), g=g)
-        x = least_squares(cost.residuals, x0, jac=cost.jacobian, bounds=(lo, hi), method='trf',
-                          xtol=1e-8, ftol=1e-10, max_nfev=60).x
+        target, posture = P[4] * self.scale[0], -np.maximum(_thumb_bend(P) - self.open_bend, 0)
 
-        self.thumb = x[:4]
-        self.offset = np.zeros(20)
-        self.offset[fc] = x[4:]
+        def start(thumb, offset):
+            return np.clip(np.concatenate([thumb, offset[fc]]), lo + 1e-9, hi - 1e-9)
+
+        def fit(x0, k, stay):
+            """Solve from x0 with the pad-to-pad terms scaled by k, staying near x0 if stay."""
+            cfg = replace(self.cfg, w_offset=self.cfg.w_offset * k, press=self.cfg.press * k,
+                          w_temporal=self.cfg.w_temporal * stay)
+            cost = _PinchCost(self.kin, cfg, q_theta, fc, x0, target=target,
+                              contact=self._contact_terms(P, partners, g, k),
+                              twist=twist[:2] + (twist[2] * k,), posture=posture, g=g)
+            x = least_squares(cost.residuals, x0, jac=cost.jacobian, bounds=(lo, hi),
+                              method='trf', xtol=1e-8, ftol=1e-10, max_nfev=60).x
+            offset = np.zeros(20)
+            offset[fc] = x[4:]
+            return x, offset
+
+        x0 = start(self.thumb, self.offset)
+        twist = self._twist_term(q_theta, partners, fc, x0, g)
+        x, self.offset = fit(x0, 1.0, True)
+        self.thumb, out_offset = x[:4], self.offset
+        if face < 1:
+            x, out_offset = fit(x if self.reach is None else start(*self.reach), face, False)
+            self.reach = (x[:4], out_offset)
+        else:
+            self.reach = None
         a = self.cfg.thumb_smoothing
         prev = x[:4] if self.thumb_out is None else self.thumb_out
         step = a * (x[:4] - prev)
         if g > 0 and self.tip_prev is not None:
-            # while gripping, turn at most as far as the human thumb turned (tip motion / length)
             turn = np.linalg.norm(P[4] - self.tip_prev) / self.thumb_len / g
             n = np.linalg.norm(step)
             if n > turn:
                 step *= turn / n
-                self.thumb = prev + step   # restart from the held thumb, not the drifting one
+                if self.reach is None:
+                    self.thumb = prev + step
         self.tip_prev = P[4].copy()
         self.thumb_out = prev + step
         L = self.kin.limits
         q = q_theta.copy()
         q[THUMB] = np.clip(self.thumb_out, *L[THUMB].T)
-        q[4:] = np.clip(q_theta[4:] + self.offset[4:], *L[4:].T)
+        q[4:] = np.clip(q_theta[4:] + out_offset[4:], *L[4:].T)
         if g > 0:
             pinky, ring = finger_joints(4)[2:], finger_joints(3)[2:]
             q[pinky] = np.maximum(q[pinky], g * q[ring])
@@ -238,15 +255,16 @@ class ThumbPinch:
         self.grasp += self.cfg.grasp_smoothing * (target - self.grasp)
         return self.grasp
 
-    def _contact_terms(self, P, partners, g):
-        """Return the contact and centring terms of each partner."""
+    def _contact_terms(self, P, partners, g, face):
+        """Return the contact and centring terms of each partner, the second one scaled by face."""
         cfg = self.cfg
         terms = []
         for i, (f, d, si, share) in enumerate(partners):
             follow = smoothstep(d / cfg.pinch_far)
             human_gap = (P[4] - P[TIP_POINTS[f]]) * self.scale[f]
-            terms.append((f, cfg.w_contact * si * (1 - g if i else 1), follow, human_gap, share,
-                          cfg.w_center * si * (1 - g)))
+            k = face if i else 1
+            terms.append((f, cfg.w_contact * si * ((1 - g) * k if i else 1), follow, human_gap,
+                          share, cfg.w_center * si * (1 - g) * k))
         return terms
 
     def _bounds(self, q_theta, fc, g):

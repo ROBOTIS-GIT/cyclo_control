@@ -155,6 +155,8 @@ class HandRetargeter:
             ids = finger_joints(f)
             q[ids] = np.clip([0.0 if f == 2 else spread - ang[2][0],
                               *(self.finger_gain * flex)], *L[ids].T)
+            if f > 2:
+                q[ids[0]] = min(q[ids[0]], q[finger_joints(f - 1)[0]])
         return q
 
     def _to_left(self, points):
