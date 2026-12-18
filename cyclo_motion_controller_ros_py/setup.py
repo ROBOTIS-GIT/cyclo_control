@@ -10,7 +10,7 @@ authors = ', '.join(author for author, _ in authors_info)
 author_emails = ', '.join(email for _, email in authors_info)
 setup(
     name=package_name,
-    version='0.6.0',
+    version='0.6.1',
     packages=find_packages(exclude=['test']),
     data_files=[
         ('share/ament_index/resource_index/packages',
@@ -32,6 +32,8 @@ setup(
         'console_scripts': [
             'arm_retargeting_teleop = scripts.arm_retargeting:main',
             'retargeting_teleop = scripts.teleop_retargeting:main',
+            'hand_retargeting = scripts.hand_retargeting:main',
+            'hand_calibration = scripts.hand_retargeting:calibrate_main',
         ],
     },
 )

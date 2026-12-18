@@ -2,6 +2,11 @@
 Changelog for package cyclo_motion_controller_ros
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.1 (2026-12-15)
+------------------
+* Added ``hand_retargeter`` and ``hand_revision`` launch arguments (defaults: ``original`` and ``rev2``)
+* Contributors: Dayeon Woo
+
 0.6.0 (2026-12-15)
 ------------------
 * None
