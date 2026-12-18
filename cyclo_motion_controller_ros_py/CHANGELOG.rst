@@ -2,6 +2,11 @@
 Changelog for package cyclo_motion_controller_ros_py
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.1 (2026-12-15)
+------------------
+* Added configurable hand revision and retargeting rate
+* Contributors: Dayeon Woo
+
 0.6.0 (2026-12-15)
 ------------------
 * None

@@ -2,6 +2,10 @@
 Changelog for package cyclo_teleoperation
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.1 (2026-12-15)
+------------------
+* None
+
 0.6.0 (2026-12-15)
 ------------------
 * Allow each arm to interrupt or resume preset, INIT and MoveJ motions independently

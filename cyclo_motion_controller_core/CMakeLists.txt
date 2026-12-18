@@ -40,6 +40,18 @@ target_include_directories(${PROJECT_NAME}
 )
 
 ament_python_install_package(retargeting PACKAGE_DIR src/retargeting)
+ament_python_install_package(refined_retargeting PACKAGE_DIR src/refined_retargeting)
+
+# hand_calibration saves to and hand_retargeting loads from the source folder's calibrated/
+# (git-ignored), so calibrations survive rebuilds; this file tells the installed nodes where it is
+file(
+    WRITE "${CMAKE_CURRENT_BINARY_DIR}/refined_retargeting_calibration_dir"
+    "${CMAKE_CURRENT_SOURCE_DIR}/src/refined_retargeting/calibrated\n"
+)
+install(
+    FILES "${CMAKE_CURRENT_BINARY_DIR}/refined_retargeting_calibration_dir"
+    DESTINATION share/${PROJECT_NAME}
+)
 
 install(
     TARGETS ${PROJECT_NAME}

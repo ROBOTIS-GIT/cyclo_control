@@ -2,6 +2,10 @@
 Changelog for package cyclo_motion_controller_models
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+0.6.1 (2026-12-15)
+------------------
+* None
+
 0.6.0 (2026-12-15)
 ------------------
 * Update collision shapes, camera frames and self-collision exclusions for all six AI Worker followers
