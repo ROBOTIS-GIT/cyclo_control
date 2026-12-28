@@ -23,6 +23,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "kinematics/kinematics_solver.hpp"
@@ -112,6 +113,11 @@ struct ModeOutput
   Eigen::VectorXd damping_weight;
   Eigen::VectorXd preferred_joint_velocity;
   std::vector<bool> joint_position_limit_enabled;
+  // Per-cycle bounds can only tighten the model velocity limits.
+  std::unordered_map<int, std::pair<double, double>> joint_velocity_bounds;
+  // An infeasible teleop entry pauses only that group until a new enable request.
+  ControlGroupMask rejected_groups = 0;
+  bool refine_solution = false;
   bool self_collision_constraint_enabled = true;
   bool self_collision_policy_set = false;
   double preferred_joint_velocity_weight = 0.0;
@@ -127,6 +133,9 @@ struct ModeOutput
     damping_weight.setConstant(dof, damping);
     preferred_joint_velocity.setZero(dof);
     joint_position_limit_enabled.assign(dof, true);
+    joint_velocity_bounds.clear();
+    rejected_groups = 0;
+    refine_solution = false;
     self_collision_constraint_enabled = true;
     self_collision_policy_set = false;
     preferred_joint_velocity_weight = 0.0;

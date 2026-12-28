@@ -59,7 +59,8 @@ joystick mode. Joystick motion output is disabled in `model_action` source.
 | --- | --- |
 | Leader raw joint reference | `/leader/joint_trajectory_command_broadcaster_{left,right}/raw_joint_trajectory` |
 | Model absolute joint input / final follower command | `/leader/joint_trajectory_command_broadcaster_{left,right}/joint_trajectory` |
-| Desired follower EEF action (leader-generated in relative teleop, external input in model_action) | `/action/{left,right}/pose` |
+| Internal relative teleop targets (TF children) | `leader_left_target` and `leader_right_target` on `/tf` |
+| Desired follower EEF action (Cyclo output in teleop, external input in model_action) | `/action/{left,right}/pose` |
 | Gripper-only EEF input | `/action/{left,right}/gripper` |
 | Measured EEF state | `/state/{left,right}/pose` |
 | Hardware joint state | `/joint_states` |
@@ -89,9 +90,11 @@ Keep the gripper names unchanged on SG2/BG2/W1/W2 to retain combined arm/gripper
 `/action/{left,right}/pose` always represents a desired EEF target, while
 `/state/{left,right}/pose` is computed from actual follower feedback. In joint teleop,
 Cyclo publishes FK of its joint command. In relative EEF teleop, the common Leader
-JTCB captures per-arm leader/follower anchors and publishes an absolute EEF goal.
-Follower `AbsolutePoseMode` tracks this input, also used by external EEF control.
-Cyclo owns EEF publication during preset/initial/exit overlays. Both joint actions and EEF actions continue
+JTCB captures per-arm leader/follower anchors. Cyclo publishes the exact target
+used by the EEF task after anchor correction and slow-start interpolation, not
+the uncorrected leader sample or measured pose. Use this action for recording.
+For joint holds, preset/initial/exit moves and failed QP steps, the pose is FK
+of the outgoing joint command. Both joint actions and EEF actions continue
 while arms are paused, representing the hold target; measured states continue
 while valid follower feedback is received. Publication requires source setup to
 complete and fresh feedback, not an enabled teleop arm.
@@ -108,9 +111,11 @@ topic. Gripper-only input is `/action/{left,right}/gripper`.
 
 AI Worker relative teleop targets are held internally relative to `arm_base_link`.
 The common leader broadcaster generates the reference using its calculation URDF.
-It publishes a base-frame pose stamped with the follower EEF feedback sample.
-The follower reconstructs the arm-relative target using the matching measured
-frame history and follows the current arm frame. No leader TF or URDF is transferred.
+It broadcasts each requested target under the configured anchor frame on
+`/tf`, stamped with the follower feedback sample. Cyclo accepts fresh, matching
+parent/child transforms only in teleop and applies the current arm frame.
+Update both leader and follower together; older leaders sent targets to the
+public recording topic, which is no longer a teleop input.
 The physical leader may keep wall time while the follower uses simulation time:
 input freshness uses reception time, and TF/sample age is compared within the
 follower's timestamp domain. A valid simulation `/clock` is still required by the follower.
@@ -122,7 +127,11 @@ Public EEF actions and states stay in `base_link`: teleop targets and measured
 states include the actual lift height. External EEF commands remain absolute
 `base_link` targets: if lift moves while that target is unchanged, the arm must
 compensate to maintain the commanded EEF pose, subject to the configured QP
-constraints. External action messages remain publisher-owned and are not echoed
+constraints. When an enabled arm starts outside the model limits, EEF control
+ramps the return velocity without forcing the idle arm to re-enter its limits.
+Relative teleop pauses that arm if the projected anchor would move the TCP
+more than 40 mm or 0.10 rad. External goals are never re-anchored.
+External action messages remain publisher-owned and are not echoed
 or rewritten by Cyclo. Direct external joint commands are unchanged.
 
 Robot plugins select `follower_control_frame` for each control group. A teleop
@@ -327,9 +336,8 @@ cartesian_scaling:
 ```
 
 Each positive, finite gain multiplies the selected FK model's displacement from
-its per-arm start/resume anchor. The published `/action/left/pose` and
-`/action/right/pose` already contain the scaled absolute target positions; the
-follower must not apply this gain again. Rotation remains 1:1, and the measured
+its per-arm start/resume anchor. The leader target transforms already contain
+this scaling; the follower must not apply this gain again. Rotation remains 1:1, and the measured
 JointState, FK, gripper, joint-mode mapping/scaling and follower lift motion are
 unchanged. A gain of 1.5 maps a 10 cm reference displacement to a 15 cm target
 displacement. A2's follower-reference-model option scales that selected model's

@@ -14,6 +14,9 @@
 
 #include "cyclo_teleoperation/controllers/common/absolute_pose_mode.hpp"
 
+#include <algorithm>
+#include <stdexcept>
+#include <tuple>
 #include <utility>
 
 #include <pluginlib/class_list_macros.hpp>
@@ -47,18 +50,190 @@ bool AbsolutePoseMode::configure(
   weight_position_ = parameter(prefix + ".weight_position", 10.0);
   weight_orientation_ = parameter(prefix + ".weight_orientation", 1.0);
   constraints_ = ControllerConstraints::declareAndLoad(node, prefix + ".constraints");
+  logger_ = node.get_logger();
+  std::string frame;
+  relative_ = constraints_.positionEnabled() && node.has_parameter(prefix + ".pose_anchor_frame") &&
+    node.get_parameter(prefix + ".pose_anchor_frame", frame) && !frame.empty();
+  if (constraints_.positionEnabled()) {
+    std::tie(lower_, upper_) = configuration_.follower_kinematics->getJointPositionLimit();
+  }
   return kp_position_ > 0.0 && kp_orientation_ > 0.0 &&
          weight_position_ > 0.0 && weight_orientation_ > 0.0;
 }
 
-bool AbsolutePoseMode::activate(const ModeContext & /*context*/)
+bool AbsolutePoseMode::activate(const ModeContext & context)
 {
+  entries_.clear();
+  onGroupsEnabled(context.enabled_groups, context);
   return true;
 }
 
 void AbsolutePoseMode::onGroupsEnabled(
-  const ControlGroupMask /*groups*/, const ModeContext & /*context*/)
+  const ControlGroupMask groups, const ModeContext & context)
 {
+  if (!constraints_.positionEnabled()) {return;}
+  for (const auto & group : configuration_.control_groups) {
+    if (!containsControlGroup(groups, group.id)) {continue;}
+    entries_.erase(group.id);
+    for (const int i : group.follower_joint_indices) {
+      if (context.follower_position[i] < lower_[i] || context.follower_position[i] > upper_[i]) {
+        entries_.try_emplace(group.id);
+        break;
+      }
+    }
+  }
+}
+
+bool AbsolutePoseMode::prepareEntry(
+  const ControlGroupConfiguration & group, const ModeContext & context, Entry & entry)
+{
+  auto & model = *configuration_.follower_kinematics;
+  const auto & ids = group.follower_joint_indices;
+  const auto & q = context.follower_position;
+  const auto start = model.getPose(group.follower_eef);
+  Eigen::VectorXd target = q;
+  std::vector<int> free;
+  for (const int i : ids) {
+    entry.returning.push_back(q[i] < lower_[i] || q[i] > upper_[i]);
+    if (q[i] >= lower_[i] && q[i] <= upper_[i]) {
+      free.push_back(i);
+    } else {
+      const double margin = std::min(0.01, 0.5 * (upper_[i] - lower_[i]));
+      target[i] = std::clamp(q[i], lower_[i] + margin, upper_[i] - margin);
+    }
+  }
+
+  if (relative_) {
+    // Re-solve each damped step after fixing axes that hit their limits.
+    // The preview never changes the live model state.
+    for (int step = 0; step < 12 && !free.empty(); ++step) {
+      const auto pose = model.computePose(target, group.follower_eef);
+      Eigen::VectorXd error(6);
+      error.head<3>() = start.translation() - pose.translation();
+      error.tail<3>() = cyclo_motion_controller::common::shortestOrientationError(
+        start.linear(), pose.linear());
+      const auto jacobian = model.computeJacobian(target, group.follower_eef);
+      const Eigen::VectorXd before = target;
+      auto axes = free;
+      while (!axes.empty()) {
+        const Eigen::MatrixXd j = jacobian(Eigen::all, axes);
+        Eigen::MatrixXd hessian = j.transpose() * j;
+        hessian.diagonal().array() += 0.01;
+        const Eigen::VectorXd delta = hessian.ldlt().solve(j.transpose() * error);
+        if (!delta.allFinite()) {throw std::runtime_error("Invalid relative pose projection");}
+        double scale = 1.0;
+        size_t hit = axes.size();
+        for (size_t k = 0; k < axes.size(); ++k) {
+          const int i = axes[k];
+          if (delta[k] == 0.0) {continue;}
+          const double bound = delta[k] > 0.0 ?
+            std::min(upper_[i], before[i] + 0.15) : std::max(lower_[i], before[i] - 0.15);
+          const double fraction = (bound - before[i]) / delta[k];
+          if (fraction < scale) {scale = fraction; hit = k;}
+        }
+        if (hit == axes.size()) {
+          target(axes) += delta;
+          break;
+        }
+        const int i = axes[hit];
+        target[i] += scale * delta[hit];
+        error -= jacobian.col(i) * (target[i] - before[i]);
+        axes.erase(axes.begin() + hit);
+      }
+      if ((target - before).cwiseAbs().maxCoeff() < 1e-5) {break;}
+    }
+
+    const auto from_base =
+      model.getPose(context.cartesian_references[group.id].anchor_frame).inverse();
+    entry.start = from_base * start;
+    entry.anchor = from_base * model.computePose(target, group.follower_eef);
+    const double distance = (entry.anchor.translation() - entry.start.translation()).norm();
+    const double angle = Eigen::AngleAxisd(
+      entry.start.linear().transpose() * entry.anchor.linear()).angle();
+    if (!(distance <= 0.04 && angle <= 0.10)) {
+      RCLCPP_WARN(logger_,
+        "%s held: joint-limit recovery would shift TCP by %.3f m, %.3f rad. "
+        "Reposition in MoveJ before enabling relative pose.", group.name.c_str(), distance, angle);
+      return false;
+    }
+  }
+  entry.previous_velocity = context.follower_velocity(ids);
+  entry.start_time = context.now_seconds;
+  const double duration = std::max(0.3, 1.5 * (target - q).cwiseAbs().maxCoeff() / 0.45);
+  if (!entry.trajectory.start(q(ids), target(ids), entry.start_time, duration)) {
+    throw std::runtime_error("Invalid relative pose slow start");
+  }
+  RCLCPP_INFO(logger_, "%s EEF slow start: %.3f s", group.name.c_str(), duration);
+  return true;
+}
+
+bool AbsolutePoseMode::applyEntry(
+  const ControlGroupConfiguration & group, const ModeContext & context,
+  Eigen::Affine3d & goal, ModeOutput & output)
+{
+  auto found = entries_.find(group.id);
+  if (found == entries_.end()) {return true;}
+  auto & entry = found->second;
+  if (!entry.trajectory.active() && !prepareEntry(group, context, entry)) {
+    return false;
+  }
+  // Only teleop changes the anchor. External targets stay absolute in the base frame.
+  if (relative_) {
+    goal.translation() += entry.anchor.translation() - entry.start.translation();
+    goal.linear() = goal.linear() * entry.start.linear().transpose() * entry.anchor.linear();
+  }
+  if (entry.settled) {return true;}
+  const auto sample = entry.trajectory.sample(context.now_seconds);
+  if (relative_ && sample.active) {
+    const double blend = cyclo_motion_controller::common::math_utils::cubic(
+      context.now_seconds, entry.start_time, entry.start_time + entry.trajectory.duration(),
+      0.0, 1.0, 0.0, 0.0);
+    goal.translation() = entry.start.translation() +
+      blend * (goal.translation() - entry.start.translation());
+    goal.linear() = cyclo_motion_controller::common::shortestSlerp(
+      Eigen::Quaterniond(entry.start.linear()), Eigen::Quaterniond(goal.linear()), blend)
+      .toRotationMatrix();
+  }
+  const auto & ids = group.follower_joint_indices;
+  const double dv = 3.0 * context.dt;
+  bool returning = false;
+  bool limited = false;
+  for (size_t j = 0; j < ids.size(); ++j) {
+    const int i = ids[j];
+    const double q = context.follower_position[i];
+    const bool below = entry.returning[j] && q < lower_[i];
+    const bool above = entry.returning[j] && q > upper_[i];
+    entry.returning[j] = below || above;
+    if (entry.returning[j]) {
+      returning = true;
+      // The usual barrier would require a large velocity outside its domain.
+      // Allow only inward motion until the regular limit is applicable again.
+      output.joint_position_limit_enabled[i] = false;
+      output.desired_joint_velocity[i] = sample.velocity[j] + 20.0 * (sample.position[j] - q);
+      output.joint_tracking_weight[i] = 50.0;
+    }
+    // Bound acceleration away from rest, but allow immediate braking for
+    // collision and position constraints. Keep the cap while catching up.
+    const double v = context.follower_velocity[i];
+    const double previous = entry.previous_velocity[j];
+    limited |= std::abs(v) >= entry.speed_cap - 1e-3 ||
+      std::abs(v) >= std::max(dv, std::copysign(1.0, v) * previous + dv) - 1e-3;
+    entry.previous_velocity[j] = v;
+    const double lo = std::max(-entry.speed_cap, std::min(-dv, v - dv));
+    const double hi = std::min(entry.speed_cap, std::max(dv, v + dv));
+    output.joint_velocity_bounds[i] = {below ? 0.0 : lo, above ? 0.0 : hi};
+  }
+  // Release only after several consecutive solutions fit inside the ramp.
+  // An accelerating arm can be slow while still pushing against its rate limit.
+  if (sample.complete && !returning) {
+    entry.speed_cap += dv;
+    entry.free_time = limited ? 0.0 : entry.free_time + context.dt;
+    if (entry.free_time >= 0.15) {
+      entry.settled = true;
+      RCLCPP_INFO(logger_, "%s EEF slow start completed", group.name.c_str());
+    }
+  }
+  return true;
 }
 
 Eigen::Matrix<double, 6, 1> AbsolutePoseMode::desiredVelocity(
@@ -77,8 +252,17 @@ Eigen::Matrix<double, 6, 1> AbsolutePoseMode::desiredVelocity(
 bool AbsolutePoseMode::update(const ModeContext & context, ModeOutput & output)
 {
   constraints_.apply(configuration_, configuredControlGroups(configuration_), output);
+  // Large slack penalties otherwise mask small TCP residuals at the handoff.
+  output.refine_solution = constraints_.positionEnabled() && context.enabled_groups != 0;
   for (const auto & group : configuration_.control_groups) {
     if (!containsControlGroup(context.enabled_groups, group.id)) {
+      if (constraints_.positionEnabled()) {
+        entries_.erase(group.id);
+        for (const int i : group.follower_joint_indices) {
+          const double q = context.follower_position[i];
+          output.joint_position_limit_enabled[i] = q >= lower_[i] && q <= upper_[i];
+        }
+      }
       continue;
     }
     if (
@@ -89,8 +273,17 @@ bool AbsolutePoseMode::update(const ModeContext & context, ModeOutput & output)
     }
     TaskObjective task;
     const auto & reference = context.cartesian_references[group.id];
-    const Eigen::Affine3d goal = reference.anchor_frame.empty() ? reference.pose :
-      configuration_.follower_kinematics->getPose(reference.anchor_frame) * reference.pose;
+    Eigen::Affine3d goal = reference.pose;
+    if (!applyEntry(group, context, goal, output)) {
+      output.rejected_groups |= controlGroupBit(group.id);
+      for (const int i : group.follower_joint_indices) {
+        output.joint_position_limit_enabled[i] = false;
+      }
+      continue;
+    }
+    if (!reference.anchor_frame.empty()) {
+      goal = configuration_.follower_kinematics->getPose(reference.anchor_frame) * goal;
+    }
     output.eef_pose_references.push_back(EefPoseReference{group.id, goal});
     task.link_name = group.follower_eef;
     task.desired_velocity = desiredVelocity(

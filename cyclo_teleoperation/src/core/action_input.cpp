@@ -23,7 +23,7 @@ namespace cyclo_teleoperation
 ActionInput::ActionInput(
   rclcpp::Node & node, RobotTeleoperation & robot,
   std::function<bool()> enabled, std::function<std::string()> reference_type,
-  std::function<std::string()> anchor_frame)
+  std::function<std::optional<std::string>()> anchor_frame)
 : node_(node), robot_(robot), enabled_(std::move(enabled)),
   reference_type_(std::move(reference_type)), anchor_frame_(std::move(anchor_frame))
 {
@@ -43,11 +43,12 @@ ActionInput::ActionInput(
   pose_stamps_ = joint_stamps_;
   const auto qos = rclcpp::QoS(1).reliable();
   rclcpp::SubscriptionOptions external_input_options;
-  // The action channel is shared by leader reference generation and external nodes.
   // Never consume our own teleop reference as a model action during source handoff.
   external_input_options.ignore_local_publications = true;
+  std::unordered_map<std::string, ControlGroupId> target_frames;
   for (const auto & group : robot.modeConfiguration().control_groups) {
     const auto id = group.id;
+    target_frames.emplace("leader_" + group.name + "_target", id);
     const std::string prefix = "commands." + group.name;
     const auto joint_topic = node.declare_parameter(
       prefix + ".joint_topic", "/action/" + group.name + "/gripper");
@@ -76,52 +77,33 @@ ActionInput::ActionInput(
     pose_inputs_.push_back(node.create_subscription<geometry_msgs::msg::PoseStamped>(
       pose_topic, qos, [this, id](const geometry_msgs::msg::PoseStamped::SharedPtr msg) {
           if (!enabled_() || reference_type_() != "absolute_eef_pose") {return;}
+          if (anchor_frame_()) {return;}  // Teleop consumes only leader TF, never its own actions.
           if (msg->header.frame_id != frame_) {
             RCLCPP_WARN_THROTTLE(node_.get_logger(), *node_.get_clock(), 2000,
               "Pose command ignored for group %u: frame '%s' must be '%s'",
               id, msg->header.frame_id.c_str(), frame_.c_str());
             return;
           }
-          rclcpp::Time stamp(0, 0, node_.get_clock()->get_clock_type());
-          if (!validStamp(msg->header.stamp, pose_stamps_[id], stamp)) {return;}
           const auto & p = msg->pose.position;
           const auto & q = msg->pose.orientation;
-          Eigen::Vector3d position(p.x, p.y, p.z);
-          Eigen::Quaterniond rotation(q.w, q.x, q.y, q.z);
-          if (!position.allFinite() || !rotation.coeffs().allFinite() ||
-          !std::isfinite(rotation.norm()) || rotation.norm() < 1e-9)
-          {
-            RCLCPP_WARN_THROTTLE(node_.get_logger(), *node_.get_clock(), 2000,
-              "Pose command ignored for group %u: non-finite position or invalid quaternion", id);
-            return;
-          }
-          Eigen::Affine3d goal = Eigen::Affine3d::Identity();
-          goal.translation() = position;
-          goal.linear() = rotation.normalized().toRotationMatrix();
-          const auto anchor = anchor_frame_();
-          if (!anchor.empty()) {
-            // Teleop targets are published in base coordinates at the feedback stamp.
-            // Recover their arm-frame value using that same measured frame, not the
-            // latest lift height at callback arrival. External absolute goals stay fixed.
-            auto snapshot = frames_.rbegin();
-            while (snapshot != frames_.rend() && stamp.nanoseconds() != 0 &&
-            snapshot->stamp > stamp) {++snapshot;}
-            if (snapshot == frames_.rend() || snapshot->poses.count(anchor) == 0 ||
-            (stamp.nanoseconds() != 0 && (stamp - snapshot->stamp).seconds() > timeout_))
-            {
-              return;
-            }
-            goal = snapshot->poses.at(anchor).inverse() * goal;
-          }
-          poses_[id].pose = goal;
-          poses_[id].anchor_frame = anchor;
-          poses_[id].valid = true;
-          ++poses_[id].sequence;
-          pose_received_[id] = true;
-          pose_times_[id] = stamp.nanoseconds() == 0 ? node_.now() : stamp;
-          if (stamp.nanoseconds() != 0) {pose_stamps_[id] = stamp;}
+          acceptPose(id, msg->header.stamp, {p.x, p.y, p.z}, {q.w, q.x, q.y, q.z}, "");
       }, external_input_options));
   }
+  leader_targets_ = node.create_subscription<tf2_msgs::msg::TFMessage>(
+    "/tf", rclcpp::QoS(20).best_effort(),
+    [this, frames = std::move(target_frames)](const tf2_msgs::msg::TFMessage & msg) {
+      if (!enabled_()) {return;}
+      for (const auto & tf : msg.transforms) {
+        const auto it = frames.find(tf.child_frame_id);
+        if (it == frames.end()) {continue;}
+        const auto anchor = anchor_frame_();
+        if (!anchor || tf.header.frame_id != (anchor->empty() ? frame_ : *anchor)) {continue;}
+        if (tf.header.stamp.sec == 0 && tf.header.stamp.nanosec == 0) {continue;}
+        const auto & p = tf.transform.translation;
+        const auto & q = tf.transform.rotation;
+        acceptPose(it->second, tf.header.stamp, {p.x, p.y, p.z}, {q.w, q.x, q.y, q.z}, *anchor);
+      }
+    });
   direct_channels_ = robot.followerCommandChannels();
   std::unordered_set<ControlGroupId> direct_groups;
   std::unordered_set<std::string> direct_topics;
@@ -214,24 +196,26 @@ void ActionInput::clearGroups(const ControlGroupMask groups)
   }
 }
 
-void ActionInput::observeFrames(const std_msgs::msg::Header & header)
+void ActionInput::acceptPose(
+  const ControlGroupId id, const builtin_interfaces::msg::Time & time,
+  const Eigen::Vector3d & position, const Eigen::Quaterniond & rotation, const std::string & anchor)
 {
-  const auto stamp = rclcpp::Time(header.stamp, node_.get_clock()->get_clock_type());
-  FrameSnapshot snapshot{stamp.nanoseconds() == 0 ? node_.now() : stamp, {}};
-  for (const auto & group : robot_.modeConfiguration().control_groups) {
-    if (!group.follower_control_frame.empty()) {
-      snapshot.poses.emplace(group.follower_control_frame,
-        robot_.followerKinematics()->computePose(
-          robot_.followerPosition(), group.follower_control_frame));
-    }
+  rclcpp::Time stamp(0, 0, node_.get_clock()->get_clock_type());
+  if (!validStamp(time, pose_stamps_[id], stamp)) {return;}
+  if (!position.allFinite() || !std::isfinite(rotation.norm()) || rotation.norm() < 1e-9) {
+    RCLCPP_WARN_THROTTLE(node_.get_logger(), *node_.get_clock(), 2000,
+      "Pose command ignored for group %u: non-finite position or invalid quaternion", id);
+    return;
   }
-  if (!frames_.empty() && snapshot.stamp < frames_.back().stamp) {frames_.clear();}
-  frames_.push_back(std::move(snapshot));
-  while (frames_.size() > 1 &&
-    (frames_.back().stamp - frames_.front().stamp).seconds() > 2.0 * timeout_)
-  {
-    frames_.pop_front();
-  }
+  auto & reference = poses_[id];
+  reference.pose.translation() = position;
+  reference.pose.linear() = rotation.normalized().toRotationMatrix();
+  reference.anchor_frame = anchor;
+  reference.valid = true;
+  ++reference.sequence;
+  pose_received_[id] = true;
+  pose_times_[id] = stamp.nanoseconds() == 0 ? node_.now() : stamp;
+  if (stamp.nanoseconds() != 0) {pose_stamps_[id] = stamp;}
 }
 
 ControlGroupMask ActionInput::freshGroups() const

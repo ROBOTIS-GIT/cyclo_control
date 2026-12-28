@@ -124,10 +124,11 @@ public:
                    modes_.modelModes().at(modes_.modelRequested()).reference_type :
                    modes_.teleopModes().at(modes_.requested()).reference_type;
           },
-          [this]() {
-            return teleopPoseMode() ? get_parameter(
+          [this]() -> std::optional<std::string> {
+            if (!teleopPoseMode()) {return std::nullopt;}
+            return get_parameter(
               modes_.teleopModes().at(modes_.requested()).parameter_prefix +
-              ".pose_anchor_frame").as_string() : std::string{};
+              ".pose_anchor_frame").as_string();
           });
     }
     robot_teleoperation_->setModeRequestCallback(
@@ -688,7 +689,6 @@ private:
           "Follower feedback recovered; resetting references to current state");
     }
     const auto received = feedback_.accept(now(), get_parameter("joint_state_timeout").as_double());
-    if (action_input_) {action_input_->observeFrames(message->header);}
     if (received.interrupted) {active_groups_ = 0;}
     if (received.recovering && action_input_) {
       action_input_->clear();
@@ -978,12 +978,9 @@ private:
       // Action pose is the desired EEF target. In model_action the external model
       // owns that topic, including while an arm is held or its input has timed out.
       static const std::vector<EefPoseReference> empty_references;
-      const ControlGroupMask publish_groups = !teleopPoseMode() || modes_.started() ?
-        allGroups() : pose_sequences_->activePresetGroups() |
-        pose_sequences_->activeFinalInitialPoseGroups();
       robot_teleoperation_->publishEefPoseReferences(
         command, output == nullptr ? empty_references : output->eef_pose_references,
-        publish_groups);
+        allGroups());
     }
   }
 
@@ -1381,7 +1378,7 @@ private:
     }
 
     const ModeContext context = makeContext(active_groups_);
-    const ControlGroupMask controlled_groups =
+    ControlGroupMask controlled_groups =
       modes_.plugin()->controlledGroups(context) |
       pose_sequences_->activePresetGroups() |
       pose_sequences_->activeFinalInitialPoseGroups();
@@ -1407,6 +1404,16 @@ private:
       if (!modes_.plugin()->update(context, output)) {
         throw std::runtime_error("active mode rejected update");
       }
+      if (output.rejected_groups != 0) {
+        const auto rejected = output.rejected_groups & active_groups_;
+        active_groups_ &= ~rejected;
+        requested_groups_ &= ~rejected;
+        controlled_groups &= ~rejected;
+        updateControlledGroupOwnership(controlled_groups);
+        action_input_->clearGroups(rejected);
+        publishStatus(active_groups_ == 0 ? ControlStatus::kHolding : ControlStatus::kActive,
+          "Arm paused: joint-limit recovery would move the tool too far");
+      }
       if (!pose_sequences_->updatePresets(context, output)) {
         throw std::runtime_error(pose_sequences_->errorMessage());
       }
@@ -1425,6 +1432,7 @@ private:
 
       if (!runtime_->step(output, context.dt, feedback_.position(), feedback_.velocity())) {
         feedback_.velocity().setZero();
+        output.eef_pose_references.clear();  // The command is a hold, not the rejected task.
         publishCommand(feedback_.position(), &output);
         teleop_qp_failed_for_log_ = true;
         RCLCPP_WARN_THROTTLE(

@@ -14,10 +14,11 @@
 #pragma once
 #include <unordered_map>
 #include <functional>
-#include <deque>
+#include <optional>
 #include <string>
 #include <vector>
 #include <geometry_msgs/msg/pose_stamped.hpp>
+#include <tf2_msgs/msg/tf_message.hpp>
 #include "cyclo_teleoperation/core/robot_teleoperation.hpp"
 
 namespace cyclo_teleoperation
@@ -30,10 +31,9 @@ public:
   ActionInput(
     rclcpp::Node & node, RobotTeleoperation & robot,
     std::function<bool()> enabled, std::function<std::string()> reference_type,
-    std::function<std::string()> anchor_frame);
+    std::function<std::optional<std::string>()> anchor_frame);
   void clear();
   void clearGroups(ControlGroupMask groups);
-  void observeFrames(const std_msgs::msg::Header & header);
   ControlGroupMask freshGroups() const;
   bool hasGripper(ControlGroupId group) const {return gripper_received_.at(group);}
   const GroupCartesianReferences & cartesianReferences() const {return poses_;}
@@ -46,13 +46,12 @@ private:
   RobotTeleoperation & robot_;
   std::function<bool()> enabled_;
   std::function<std::string()> reference_type_;
-  std::function<std::string()> anchor_frame_;
-  struct FrameSnapshot
-  {
-    rclcpp::Time stamp;
-    std::unordered_map<std::string, Eigen::Affine3d> poses;
-  };
-  std::deque<FrameSnapshot> frames_;
+  std::function<std::optional<std::string>()> anchor_frame_;
+  void acceptPose(
+    ControlGroupId id, const builtin_interfaces::msg::Time & time,
+    const Eigen::Vector3d & position, const Eigen::Quaterniond & rotation,
+    const std::string & anchor);
+  rclcpp::Subscription<tf2_msgs::msg::TFMessage>::SharedPtr leader_targets_;
   std::string frame_;
   double timeout_;
   GroupCartesianReferences poses_;

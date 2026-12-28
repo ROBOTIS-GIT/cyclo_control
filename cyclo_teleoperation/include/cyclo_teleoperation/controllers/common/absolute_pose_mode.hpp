@@ -18,8 +18,11 @@
 #include <Eigen/Geometry>
 
 #include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "cyclo_teleoperation/core/controller_constraints.hpp"
+#include "cyclo_teleoperation/core/joint_trajectory_interpolator.hpp"
 #include "cyclo_teleoperation/core/teleoperation_mode.hpp"
 
 namespace cyclo_teleoperation::controllers::common
@@ -37,12 +40,35 @@ public:
   bool update(const ModeContext & context, ModeOutput & output) override;
 
 private:
+  struct Entry
+  {
+    JointTrajectoryInterpolator trajectory;
+    Eigen::Affine3d start = Eigen::Affine3d::Identity();
+    Eigen::Affine3d anchor = Eigen::Affine3d::Identity();
+    std::vector<bool> returning;
+    bool settled = false;
+    double free_time = 0.0;
+    double speed_cap = 0.6;
+    Eigen::VectorXd previous_velocity;
+    double start_time = 0.0;
+  };
+
+  bool prepareEntry(
+    const ControlGroupConfiguration & group, const ModeContext & context, Entry & entry);
+  bool applyEntry(
+    const ControlGroupConfiguration & group, const ModeContext & context,
+    Eigen::Affine3d & goal, ModeOutput & output);
+
   Eigen::Matrix<double, 6, 1> desiredVelocity(
     const Eigen::Affine3d & current,
     const Eigen::Affine3d & goal) const;
 
   ModeConfiguration configuration_;
   ControllerConstraints constraints_;
+  std::unordered_map<ControlGroupId, Entry> entries_;
+  Eigen::VectorXd lower_, upper_;
+  bool relative_ = false;
+  rclcpp::Logger logger_{rclcpp::get_logger("absolute_pose_mode")};
   double kp_position_ = 50.0;
   double kp_orientation_ = 50.0;
   double weight_position_ = 10.0;

@@ -100,12 +100,17 @@ public:
     const Eigen::SparseMatrix<double> & A,
     Eigen::VectorXd & q,
     Eigen::VectorXd & l,
-    Eigen::VectorXd & u)
+    Eigen::VectorXd & u, bool refine_solution = false)
   {
     // Recreate solver from scratch to avoid stale Data() state after failed setup.
     solver_ = OsqpEigen::Solver();
 
     solver_.settings()->setWarmStart(true);
+    if (refine_solution) {
+      solver_.settings()->setRelativeTolerance(1e-5);
+      solver_.settings()->setAdaptiveRhoInterval(25);
+      solver_.settings()->setPolish(true);
+    }
     solver_.settings()->getSettings()->verbose = false;
 
     solver_.data()->setNumberOfVariables(nx_);
@@ -130,7 +135,7 @@ public:
              * @param sol (Eigen::MatrixXd&) Output solution matrix.
              * @return (bool) True if the QP was solved successfully.
              */
-  bool solveQP(Eigen::MatrixXd & sol)
+  bool solveQP(Eigen::MatrixXd & sol, bool refine_solution = false)
   {
     setCost();
     if (nbc_ != 0) {setBoundConstraint();}
@@ -151,7 +156,7 @@ public:
       !hasSameSparsityPattern(A, prev_constraint_pattern_);
 
     if (!solver_initialized_ || pattern_changed) {
-      if (!initializeSolver(P, A, q, l, u)) {return false;}
+      if (!initializeSolver(P, A, q, l, u, refine_solution)) {return false;}
     } else {
       const bool updated =
         solver_.updateHessianMatrix(P) &&
@@ -161,7 +166,7 @@ public:
 
       if (!updated) {
         solver_initialized_ = false;
-        if (!initializeSolver(P, A, q, l, u)) {return false;}
+        if (!initializeSolver(P, A, q, l, u, refine_solution)) {return false;}
       }
     }
 

@@ -42,6 +42,9 @@ TeleoperationQP::TeleoperationQP(
 
 void TeleoperationQP::setModeOutput(const ModeOutput & output)
 {
+  if (output.refine_solution != output_.refine_solution) {
+    solver_initialized_ = false;
+  }
   output_ = output;
 }
 
@@ -60,7 +63,7 @@ void TeleoperationQP::setControllerParameters(
 bool TeleoperationQP::solve(Eigen::VectorXd & velocity)
 {
   Eigen::MatrixXd solution;
-  if (!solveQP(solution)) {
+  if (!solveQP(solution, output_.refine_solution)) {
     velocity.setZero(index_.qdot_size);
     return false;
   }
@@ -140,6 +143,10 @@ void TeleoperationQP::setBoundConstraint()
   u_bound_ds_.setConstant(nbc_, OSQP_INFTY);
   l_bound_ds_.head(index_.qdot_size) = robot_->getJointVelocityLimit().first;
   u_bound_ds_.head(index_.qdot_size) = robot_->getJointVelocityLimit().second;
+  for (const auto & [index, bounds] : output_.joint_velocity_bounds) {
+    l_bound_ds_[index] = std::max(l_bound_ds_[index], bounds.first);
+    u_bound_ds_[index] = std::min(u_bound_ds_[index], bounds.second);
+  }
   l_bound_ds_.segment(index_.slack_q_min_start, index_.qdot_size).setZero();
   l_bound_ds_.segment(index_.slack_q_max_start, index_.qdot_size).setZero();
   if (index_.collision_size > 0) {
