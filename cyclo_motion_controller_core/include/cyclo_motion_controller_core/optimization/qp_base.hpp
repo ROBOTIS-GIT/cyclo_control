@@ -100,16 +100,18 @@ public:
     const Eigen::SparseMatrix<double> & A,
     Eigen::VectorXd & q,
     Eigen::VectorXd & l,
-    Eigen::VectorXd & u, bool refine_solution = false)
+    Eigen::VectorXd & u, bool refine_solution = false, bool retry = false)
   {
     // Recreate solver from scratch to avoid stale Data() state after failed setup.
+    solver_initialized_ = false;
     solver_ = OsqpEigen::Solver();
 
     solver_.settings()->setWarmStart(true);
     if (refine_solution) {
-      solver_.settings()->setRelativeTolerance(1e-5);
+      solver_.settings()->setRelativeTolerance(5e-5);
       solver_.settings()->setAdaptiveRhoInterval(25);
       solver_.settings()->setPolish(true);
+      if (retry) {solver_.settings()->setRho(1.0);}
     }
     solver_.settings()->getSettings()->verbose = false;
 
@@ -170,12 +172,32 @@ public:
       }
     }
 
-    if (solver_.solveProblem() != OsqpEigen::ErrorExitFlag::NoError) {return false;}
-
-    qp_status_ = solver_.getStatus();
-    if (solver_.getStatus() != OsqpEigen::Status::Solved) {return false;}
+    const auto solve = [this]() {
+        if (solver_.solveProblem() != OsqpEigen::ErrorExitFlag::NoError) {
+          solver_initialized_ = false;
+          return false;
+        }
+        qp_status_ = solver_.getStatus();
+        return true;
+      };
+    if (!solve()) {return false;}
+    if (refine_solution &&
+      (qp_status_ == OsqpEigen::Status::MaxIterReached ||
+      qp_status_ == OsqpEigen::Status::SolvedInaccurate))
+    {
+      // Retry the same EEF problem once with a fresh iterate and a different ADMM penalty.
+      if (!initializeSolver(P, A, q, l, u, refine_solution, true) || !solve()) {return false;}
+    }
+    if (qp_status_ != OsqpEigen::Status::Solved) {
+      solver_initialized_ = false;
+      return false;
+    }
 
     sol = solver_.getSolution();
+    if (!sol.allFinite()) {
+      solver_initialized_ = false;
+      return false;
+    }
     prev_hessian_pattern_ = P;
     prev_constraint_pattern_ = A;
     has_prev_pattern_ = true;
