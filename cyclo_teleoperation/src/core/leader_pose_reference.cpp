@@ -107,6 +107,33 @@ Eigen::Affine3d LeaderPoseReference::computePose(
            model_->data.oMf[end_frame]).toHomogeneousMatrix());
 }
 
+bool LeaderPoseReference::swivelFrame(const std::string & eef, Eigen::Affine3d & frame) const
+{
+  if (!model_ || !model_->kinematics.existFrame(eef)) {return false;}
+  const auto & model = model_->kinematics;
+  const auto & data = model_->data;
+  const auto root = model.frames[model_->base_frame].parentJoint;
+  auto id = model.frames[model.getFrameId(eef)].parentJoint;
+  // Count joints from the tool, independent of URDF joint and link names.
+  Eigen::Vector3d joints[7];
+  for (int i = 6; i >= 0; --i) {
+    if (id == root || id == 0) {return false;}
+    joints[i] = data.oMi[id].translation();
+    id = model.parents[id];
+  }
+  if (id != root) {return false;}
+  const Eigen::Vector3d axis = joints[5] - joints[1];
+  const Eigen::Vector3d normal = axis.cross(joints[3] - joints[1]);
+  if (axis.norm() < 0.05 || normal.norm() < 0.05 * axis.norm()) {return false;}
+  frame = Eigen::Affine3d::Identity();
+  frame.translation() = joints[3];
+  frame.linear().col(2) = axis.normalized();
+  frame.linear().col(1) = normal.normalized();
+  frame.linear().col(0) = frame.linear().col(1).cross(frame.linear().col(2));
+  frame = Eigen::Affine3d(data.oMf[model_->base_frame].inverse().toHomogeneousMatrix()) * frame;
+  return true;
+}
+
 Eigen::Affine3d LeaderPoseReference::absoluteGoal(
   const Eigen::Affine3d & leader_start, const Eigen::Affine3d & leader_now,
   const Eigen::Affine3d & follower_start_in_arm, const Eigen::Affine3d & base_from_arm)

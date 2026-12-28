@@ -15,6 +15,7 @@
 #include "cyclo_teleoperation/controllers/common/absolute_pose_mode.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <tuple>
 #include <utility>
@@ -64,6 +65,7 @@ bool AbsolutePoseMode::configure(
 bool AbsolutePoseMode::activate(const ModeContext & context)
 {
   entries_.clear();
+  swivel_ramp_.clear();
   onGroupsEnabled(context.enabled_groups, context);
   return true;
 }
@@ -71,9 +73,10 @@ bool AbsolutePoseMode::activate(const ModeContext & context)
 void AbsolutePoseMode::onGroupsEnabled(
   const ControlGroupMask groups, const ModeContext & context)
 {
-  if (!constraints_.positionEnabled()) {return;}
   for (const auto & group : configuration_.control_groups) {
     if (!containsControlGroup(groups, group.id)) {continue;}
+    swivel_ramp_[group.id] = 0.0;
+    if (!constraints_.positionEnabled()) {continue;}
     entries_.erase(group.id);
     for (const int i : group.follower_joint_indices) {
       if (context.follower_position[i] < lower_[i] || context.follower_position[i] > upper_[i]) {
@@ -249,6 +252,66 @@ Eigen::Matrix<double, 6, 1> AbsolutePoseMode::desiredVelocity(
   return velocity;
 }
 
+void AbsolutePoseMode::trackSwivel(
+  const ControlGroupConfiguration & group, const ModeContext & context, ModeOutput & output)
+{
+  const auto & ref = context.cartesian_references[group.id];
+  const auto & ids = group.follower_joint_indices;
+  const auto & frames = group.swivel;
+  auto & model = *configuration_.follower_kinematics;
+  if (ref.anchor_frame.empty() || ids.size() != 7 || frames.elbow.empty()) {return;}
+  auto & ramp = swivel_ramp_[group.id];
+  const auto entry = entries_.find(group.id);
+  if (ref.elbow_direction.isZero() || (entry != entries_.end() && !entry->second.settled) ||
+    !model.hasLinkFrame(frames.shoulder) || !model.hasLinkFrame(frames.elbow) ||
+    !model.hasLinkFrame(frames.wrist))
+  {
+    ramp = 0.0;
+    return;
+  }
+  const Eigen::Vector3d shoulder = model.getPose(frames.shoulder).translation();
+  const Eigen::Vector3d arm = model.getPose(frames.wrist).translation() - shoulder;
+  const Eigen::Vector3d upper = model.getPose(frames.elbow).translation() - shoulder;
+  if (arm.norm() < 0.05) {ramp = 0.0; return;}
+  const Eigen::Vector3d axis = arm.normalized();
+  const double fraction = arm.dot(upper) / arm.squaredNorm();
+  const Eigen::Vector3d radius = upper - fraction * arm;
+  const Eigen::Vector3d target = model.getPose(ref.anchor_frame).linear() * ref.elbow_direction;
+  const Eigen::Vector3d projected = target - axis.dot(target) * axis;
+  if (radius.norm() < 0.04 || projected.norm() < 0.2) {ramp = 0.0; return;}
+
+  // Only penalize velocity in the TCP null space of this arm.
+  const Eigen::MatrixXd tcp = model.getJacobian(group.follower_eef)(Eigen::all, ids);
+  const Eigen::JacobiSVD<Eigen::MatrixXd> svd(tcp, Eigen::ComputeFullV);
+  if (svd.singularValues().minCoeff() < 1e-4) {ramp = 0.0; return;}
+  Eigen::VectorXd direction = Eigen::VectorXd::Zero(model.getDof());
+  direction(ids) = svd.matrixV().col(6);
+  const Eigen::Vector3d tangent = axis.cross(radius.normalized());
+  const double error = std::atan2(tangent.dot(projected), radius.normalized().dot(projected));
+  const Eigen::Vector3d ds = model.getJacobian(frames.shoulder).topRows(3) * direction;
+  const Eigen::Vector3d de = model.getJacobian(frames.elbow).topRows(3) * direction;
+  const Eigen::Vector3d dw = model.getJacobian(frames.wrist).topRows(3) * direction;
+  // Differentiate the swivel error including the moving shoulder-wrist axis.
+  const double rate = tangent.dot(de - ds - fraction * (dw - ds)) / radius.norm() +
+    axis.dot(target) * tangent.dot(dw - ds) / (arm.norm() * projected.norm());
+  ramp = std::min(1.0, ramp + context.dt / 0.5);
+  double speed = std::clamp(3.0 * error * rate / (rate * rate + 0.01), -0.4, 0.4);
+  // Slow the whole null-space motion as any of its joints approaches a stop.
+  // Clipping one axis in the QP instead could move the tool to satisfy the elbow.
+  if (constraints_.positionEnabled()) {
+    for (const int i : ids) {
+      const double v = direction[i] * speed;
+      if (std::abs(v) < 1e-8) {continue;}
+      const double remaining = v > 0.0 ? upper_[i] - context.follower_position[i] :
+        context.follower_position[i] - lower_[i];
+      speed *= std::clamp(remaining / (0.15 * std::abs(v)), 0.0, 1.0);
+    }
+  }
+  output.linear_task_objectives.push_back(
+    {direction.transpose(), Eigen::VectorXd::Constant(1, ramp * speed),
+      Eigen::VectorXd::Constant(1, 0.5)});
+}
+
 bool AbsolutePoseMode::update(const ModeContext & context, ModeOutput & output)
 {
   constraints_.apply(configuration_, configuredControlGroups(configuration_), output);
@@ -290,6 +353,7 @@ bool AbsolutePoseMode::update(const ModeContext & context, ModeOutput & output)
     task.weight.head<3>().setConstant(weight_position_);
     task.weight.tail<3>().setConstant(weight_orientation_);
     output.task_objectives.push_back(std::move(task));
+    trackSwivel(group, context, output);
   }
   output.refine_solution = context.enabled_groups != 0;
   return true;

@@ -71,6 +71,8 @@ bool AIWorkerTeleoperation::configure(
     left_gripper.empty() ? "gripper_l_joint1" : left_gripper);
   declare_string("follower_right_eef", "arm_r_link7");
   declare_string("follower_left_eef", "arm_l_link7");
+  declare_string("follower_left_elbow", "arm_l_link4");
+  declare_string("follower_right_elbow", "arm_r_link4");
   declare_string("follower_base_frame", "base_link");
   declare_string("follower_right_eef_pose_topic", "~/follower/right/eef_pose");
   declare_string("follower_left_eef_pose_topic", "~/follower/left/eef_pose");
@@ -173,11 +175,15 @@ bool AIWorkerTeleoperation::initialize()
     ControlGroupConfiguration{
       kLeftGroupId, "left", left_arm_indices_,
       node_->get_parameter(parameterName("follower_left_eef")).as_string(),
-      gripper_joints(left_gripper_joint_), "arm_base_link"},
+      gripper_joints(left_gripper_joint_), "arm_base_link",
+      {"arm_l_link2", node_->get_parameter(parameterName("follower_left_elbow")).as_string(),
+        "arm_l_link6"}},
     ControlGroupConfiguration{
       kRightGroupId, "right", right_arm_indices_,
       node_->get_parameter(parameterName("follower_right_eef")).as_string(),
-      gripper_joints(right_gripper_joint_), "arm_base_link"}};
+      gripper_joints(right_gripper_joint_), "arm_base_link",
+      {"arm_r_link2", node_->get_parameter(parameterName("follower_right_elbow")).as_string(),
+        "arm_r_link6"}}};
   // Validate the control frame before accepting commands.
   follower_kinematics_->computePose(follower_position_, "arm_base_link");
   control_group_states_.assign(mode_configuration_.control_groups.size(), ControlGroupState{});
@@ -280,6 +286,10 @@ bool AIWorkerTeleoperation::updateFollowerState(const sensor_msgs::msg::JointSta
   follower_position_ = std::move(follower_position);
   follower_velocity_ = std::move(follower_velocity);
   follower_auxiliary_position_ = std::move(follower_auxiliary_position);
+  feedback_stamp_ = message.header.stamp;
+  if (rclcpp::Time(feedback_stamp_).nanoseconds() == 0) {
+    feedback_stamp_ = node_->now();
+  }
   return true;
 }
 
@@ -288,11 +298,6 @@ std::vector<JointTrajectoryChannel> AIWorkerTeleoperation::followerCommandChanne
   return {
     {kLeftGroupId, node_->get_parameter(parameterName("left_command_topic")).as_string()},
     {kRightGroupId, node_->get_parameter(parameterName("right_command_topic")).as_string()}};
-}
-
-void AIWorkerTeleoperation::publishFollowerEefState(const std_msgs::msg::Header & header)
-{
-  if (publish_follower_eef_state_) {publishFollowerEefPoses(header);}
 }
 
 bool AIWorkerTeleoperation::selectControlSource(const std::string & source)
@@ -319,16 +324,13 @@ void AIWorkerTeleoperation::setModeRequestCallback(ModeRequest callback)
   control_interface_.setModeRequestCallback(std::move(callback));
 }
 
-void AIWorkerTeleoperation::publishFollowerEefPoses(
-  const std_msgs::msg::Header & source_header)
+void AIWorkerTeleoperation::publishFollowerEefState(const std_msgs::msg::Header &)
 {
+  if (!publish_follower_eef_state_) {return;}
   follower_kinematics_->updateState(follower_position_, follower_velocity_);
-  auto make_message = [this, &source_header](const Eigen::Affine3d & pose) {
+  auto make_message = [this](const Eigen::Affine3d & pose) {
       geometry_msgs::msg::PoseStamped message;
-      message.header = source_header;
-      if (rclcpp::Time(message.header.stamp).nanoseconds() == 0) {
-        message.header.stamp = node_->now();
-      }
+      message.header.stamp = feedback_stamp_;
       message.header.frame_id = follower_base_frame_;
       message.pose.position.x = pose.translation().x();
       message.pose.position.y = pose.translation().y();
@@ -517,6 +519,9 @@ void AIWorkerTeleoperation::publishEefPoseReferences(
     }
   }
 
+  // Match both targets to the same feedback sample used for the observed lift.
+  auto stamp = feedback_stamp_;
+  if (rclcpp::Time(stamp).nanoseconds() == 0) {stamp = node_->now();}
   follower_kinematics_->updateState(
     command, Eigen::VectorXd::Zero(command.size()));
   for (const auto & group : mode_configuration_.control_groups) {
@@ -540,7 +545,7 @@ void AIWorkerTeleoperation::publishEefPoseReferences(
     }
 
     geometry_msgs::msg::PoseStamped message;
-    message.header.stamp = node_->now();
+    message.header.stamp = stamp;
     message.header.frame_id = follower_base_frame_;
     message.pose.position.x = pose.translation().x();
     message.pose.position.y = pose.translation().y();

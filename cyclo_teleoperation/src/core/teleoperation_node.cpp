@@ -944,10 +944,7 @@ private:
     for (const auto & group : robot_teleoperation_->modeConfiguration().control_groups) {
       const bool teleop_active = source() == ControlSource::kTeleoperation &&
         containsControlGroup(active_groups_, group.id);
-      if ((source() == ControlSource::kModelAction || teleopPoseMode()) &&
-        action_input_->hasGripper(group.id) &&
-        (source() == ControlSource::kModelAction || teleop_active))
-      {
+      if (source() == ControlSource::kModelAction && action_input_->hasGripper(group.id)) {
         feedback_.auxiliary()[group.id] = leader_auxiliary[group.id];
         feedback_.auxiliaryHold()[group.id] = feedback_.auxiliary()[group.id];
       } else if (teleop_active) {
@@ -975,6 +972,7 @@ private:
     }
     robot_teleoperation_->publish(command, feedback_.auxiliary());
     if (source() == ControlSource::kTeleoperation) {
+      action_input_->publishGrippers(feedback_.auxiliary());
       // Action pose is the desired EEF target. In model_action the external model
       // owns that topic, including while an arm is held or its input has timed out.
       static const std::vector<EefPoseReference> empty_references;

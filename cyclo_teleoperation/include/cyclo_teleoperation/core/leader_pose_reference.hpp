@@ -26,6 +26,8 @@ class LeaderPoseReference
 {
 public:
   void configure(const std::string & urdf, const std::string & base_frame);
+  // Optional swivel frame from the last FK sample, in the same arm frame.
+  bool swivelFrame(const std::string & eef, Eigen::Affine3d & frame) const;
   Eigen::Affine3d computePose(
     const std::vector<std::string> & input_names, const std::vector<double> & values,
     const std::vector<std::string> & model_joints, const std::string & eef);

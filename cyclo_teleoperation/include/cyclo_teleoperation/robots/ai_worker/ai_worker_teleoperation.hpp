@@ -103,7 +103,6 @@ private:
     const Eigen::VectorXd & command,
     const std::string & gripper_name,
     const Eigen::VectorXd & gripper_position) const;
-  void publishFollowerEefPoses(const std_msgs::msg::Header & source_header);
 
   rclcpp::Node * node_ = nullptr;
   std::string parameter_prefix_;
@@ -123,6 +122,7 @@ private:
   std::string follower_joint_states_topic_;
   std::vector<JointTrajectoryChannel> leader_input_channels_;
   bool publish_follower_eef_state_ = true;
+  builtin_interfaces::msg::Time feedback_stamp_;
   bool publish_eef_pose_references_ = true;
 
   std::string right_gripper_joint_;

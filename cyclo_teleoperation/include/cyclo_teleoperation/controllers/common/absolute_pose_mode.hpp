@@ -58,6 +58,8 @@ private:
   bool applyEntry(
     const ControlGroupConfiguration & group, const ModeContext & context,
     Eigen::Affine3d & goal, ModeOutput & output);
+  void trackSwivel(
+    const ControlGroupConfiguration & group, const ModeContext & context, ModeOutput & output);
 
   Eigen::Matrix<double, 6, 1> desiredVelocity(
     const Eigen::Affine3d & current,
@@ -66,6 +68,7 @@ private:
   ModeConfiguration configuration_;
   ControllerConstraints constraints_;
   std::unordered_map<ControlGroupId, Entry> entries_;
+  std::unordered_map<ControlGroupId, double> swivel_ramp_;
   Eigen::VectorXd lower_, upper_;
   bool relative_ = false;
   rclcpp::Logger logger_{rclcpp::get_logger("absolute_pose_mode")};

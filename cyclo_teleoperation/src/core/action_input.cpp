@@ -37,6 +37,7 @@ ActionInput::ActionInput(
     size = std::max(size, static_cast<size_t>(group.id) + 1);
   }
   poses_.resize(size);
+  gripper_outputs_.resize(size);
   joint_received_.resize(size); pose_received_.resize(size); gripper_received_.resize(size);
   joint_times_.assign(size, node.now()); pose_times_.assign(size, node.now());
   joint_stamps_.assign(size, rclcpp::Time(0, 0, node.get_clock()->get_clock_type()));
@@ -45,19 +46,24 @@ ActionInput::ActionInput(
   rclcpp::SubscriptionOptions external_input_options;
   // Never consume our own teleop reference as a model action during source handoff.
   external_input_options.ignore_local_publications = true;
-  std::unordered_map<std::string, ControlGroupId> target_frames;
+  std::unordered_map<std::string, std::pair<ControlGroupId, std::string>> target_frames;
   for (const auto & group : robot.modeConfiguration().control_groups) {
     const auto id = group.id;
-    target_frames.emplace("leader_" + group.name + "_target", id);
+    const auto frame = "leader_" + group.name;
+    target_frames.emplace(frame + "_target", std::make_pair(id, frame + "_elbow_target"));
     const std::string prefix = "commands." + group.name;
     const auto joint_topic = node.declare_parameter(
       prefix + ".joint_topic", "/action/" + group.name + "/gripper");
     const auto pose_topic = node.declare_parameter(
       prefix + ".pose_topic", "/action/" + group.name + "/pose");
+    if (group.auxiliary_joints.size() == 1) {
+      gripper_outputs_[id] =
+        node.create_publisher<trajectory_msgs::msg::JointTrajectory>(joint_topic, qos);
+    }
     joints_.push_back(node.create_subscription<trajectory_msgs::msg::JointTrajectory>(
       joint_topic, qos, [this, id](const trajectory_msgs::msg::JointTrajectory::SharedPtr msg) {
           // Joint model mode is always direct; this channel is only gripper input for EEF.
-          if (!enabled_() || reference_type_() != "absolute_eef_pose") {return;}
+          if (!enabled_() || anchor_frame_() || reference_type_() != "absolute_eef_pose") {return;}
           rclcpp::Time stamp(0, 0, node_.get_clock()->get_clock_type());
           if (!validStamp(msg->header.stamp, joint_stamps_[id], stamp)) {return;}
           try {
@@ -73,7 +79,7 @@ ActionInput::ActionInput(
           }
           if (stamp.nanoseconds() != 0) {joint_stamps_[id] = stamp;}
           gripper_received_[id] = true;
-      }));
+      }, external_input_options));
     pose_inputs_.push_back(node.create_subscription<geometry_msgs::msg::PoseStamped>(
       pose_topic, qos, [this, id](const geometry_msgs::msg::PoseStamped::SharedPtr msg) {
           if (!enabled_() || reference_type_() != "absolute_eef_pose") {return;}
@@ -101,7 +107,20 @@ ActionInput::ActionInput(
         if (tf.header.stamp.sec == 0 && tf.header.stamp.nanosec == 0) {continue;}
         const auto & p = tf.transform.translation;
         const auto & q = tf.transform.rotation;
-        acceptPose(it->second, tf.header.stamp, {p.x, p.y, p.z}, {q.w, q.x, q.y, q.z}, *anchor);
+        // Only use a swivel from this exact target sample; never latch a stale elbow.
+        Eigen::Vector3d elbow = Eigen::Vector3d::Zero();
+        const auto & [id, child] = it->second;
+        for (const auto & hint : msg.transforms) {
+          if (hint.child_frame_id != child || hint.header != tf.header) {continue;}
+          const auto & r = hint.transform.rotation;
+          const Eigen::Quaterniond rotation(r.w, r.x, r.y, r.z);
+          if (std::abs(rotation.squaredNorm() - 1.0) < 1e-5) {
+            elbow = rotation.normalized() * Eigen::Vector3d::UnitX();
+          }
+          break;
+        }
+        acceptPose(id, tf.header.stamp, {p.x, p.y, p.z}, {q.w, q.x, q.y, q.z},
+          *anchor, elbow);
       }
     });
   direct_channels_ = robot.followerCommandChannels();
@@ -151,6 +170,19 @@ ActionInput::ActionInput(
   clear();
 }
 
+void ActionInput::publishGrippers(const GroupAuxiliaryPositions & commands)
+{
+  for (const auto & group : robot_.modeConfiguration().control_groups) {
+    const auto & publisher = gripper_outputs_[group.id];
+    if (!publisher) {continue;}
+    trajectory_msgs::msg::JointTrajectory message;
+    message.joint_names = {group.auxiliary_joints.front().joint_name};
+    message.points.resize(1);
+    message.points.front().positions = {commands.at(group.id)[0]};
+    publisher->publish(message);
+  }
+}
+
 bool ActionInput::validStamp(
   const builtin_interfaces::msg::Time & message, const rclcpp::Time & previous,
   rclcpp::Time & stamp) const
@@ -198,7 +230,8 @@ void ActionInput::clearGroups(const ControlGroupMask groups)
 
 void ActionInput::acceptPose(
   const ControlGroupId id, const builtin_interfaces::msg::Time & time,
-  const Eigen::Vector3d & position, const Eigen::Quaterniond & rotation, const std::string & anchor)
+  const Eigen::Vector3d & position, const Eigen::Quaterniond & rotation,
+  const std::string & anchor, const Eigen::Vector3d & elbow)
 {
   rclcpp::Time stamp(0, 0, node_.get_clock()->get_clock_type());
   if (!validStamp(time, pose_stamps_[id], stamp)) {return;}
@@ -211,6 +244,7 @@ void ActionInput::acceptPose(
   reference.pose.translation() = position;
   reference.pose.linear() = rotation.normalized().toRotationMatrix();
   reference.anchor_frame = anchor;
+  reference.elbow_direction = elbow;
   reference.valid = true;
   ++reference.sequence;
   pose_received_[id] = true;

@@ -36,6 +36,7 @@ public:
   void clearGroups(ControlGroupMask groups);
   ControlGroupMask freshGroups() const;
   bool hasGripper(ControlGroupId group) const {return gripper_received_.at(group);}
+  void publishGrippers(const GroupAuxiliaryPositions & commands);
   const GroupCartesianReferences & cartesianReferences() const {return poses_;}
 
 private:
@@ -50,7 +51,9 @@ private:
   void acceptPose(
     ControlGroupId id, const builtin_interfaces::msg::Time & time,
     const Eigen::Vector3d & position, const Eigen::Quaterniond & rotation,
-    const std::string & anchor);
+    const std::string & anchor, const Eigen::Vector3d & elbow = Eigen::Vector3d::Zero());
+  std::vector<rclcpp::Publisher<trajectory_msgs::msg::JointTrajectory>::SharedPtr>
+  gripper_outputs_;
   rclcpp::Subscription<tf2_msgs::msg::TFMessage>::SharedPtr leader_targets_;
   std::string frame_;
   double timeout_;

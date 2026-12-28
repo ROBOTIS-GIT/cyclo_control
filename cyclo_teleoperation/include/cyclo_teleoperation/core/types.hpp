@@ -61,6 +61,11 @@ struct ControlGroupConfiguration
   std::vector<AuxiliaryJoint> auxiliary_joints;
   // Relative teleop anchors follow this observed frame (empty means the model root).
   std::string follower_control_frame;
+  struct SwivelFrames
+  {
+    std::string shoulder, elbow, wrist;
+  };
+  SwivelFrames swivel{};
 };
 
 using GroupAuxiliaryPositions = std::vector<Eigen::VectorXd>;
@@ -71,6 +76,7 @@ struct CartesianReference
   std::string anchor_frame;
   uint64_t sequence = 0;
   bool valid = false;
+  Eigen::Vector3d elbow_direction = Eigen::Vector3d::Zero();
 };
 
 using GroupCartesianReferences = std::vector<CartesianReference>;
