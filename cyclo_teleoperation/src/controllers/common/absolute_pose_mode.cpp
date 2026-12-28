@@ -252,8 +252,6 @@ Eigen::Matrix<double, 6, 1> AbsolutePoseMode::desiredVelocity(
 bool AbsolutePoseMode::update(const ModeContext & context, ModeOutput & output)
 {
   constraints_.apply(configuration_, configuredControlGroups(configuration_), output);
-  // Large slack penalties otherwise mask small TCP residuals at the handoff.
-  output.refine_solution = constraints_.positionEnabled() && context.enabled_groups != 0;
   for (const auto & group : configuration_.control_groups) {
     if (!containsControlGroup(context.enabled_groups, group.id)) {
       if (constraints_.positionEnabled()) {
@@ -293,6 +291,9 @@ bool AbsolutePoseMode::update(const ModeContext & context, ModeOutput & output)
     task.weight.tail<3>().setConstant(weight_orientation_);
     output.task_objectives.push_back(std::move(task));
   }
+  // Keep recovery precision until the affected arm is disabled. Dropping it at
+  // the limit can move the arm again even with a stationary external target.
+  output.refine_solution = (relative_ && context.enabled_groups != 0) || !entries_.empty();
   return true;
 }
 }  // namespace cyclo_teleoperation::controllers::common
