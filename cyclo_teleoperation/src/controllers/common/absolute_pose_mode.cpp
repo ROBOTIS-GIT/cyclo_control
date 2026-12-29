@@ -294,8 +294,8 @@ void AbsolutePoseMode::trackSwivel(
   // Differentiate the swivel error including the moving shoulder-wrist axis.
   const double rate = tangent.dot(de - ds - fraction * (dw - ds)) / radius.norm() +
     axis.dot(target) * tangent.dot(dw - ds) / (arm.norm() * projected.norm());
-  ramp = std::min(1.0, ramp + context.dt / 0.5);
-  double speed = std::clamp(3.0 * error * rate / (rate * rate + 0.01), -0.4, 0.4);
+  ramp = std::min(1.0, ramp + context.dt / 0.15);
+  double speed = std::clamp(10.0 * error * rate / (rate * rate + 0.01), -1.2, 1.2);
   // Slow the whole null-space motion as any of its joints approaches a stop.
   // Clipping one axis in the QP instead could move the tool to satisfy the elbow.
   if (constraints_.positionEnabled()) {
