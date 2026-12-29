@@ -41,6 +41,7 @@
 #include "cyclo_teleoperation/core/control_runtime.hpp"
 #include "cyclo_teleoperation/core/mode_manager.hpp"
 #include "cyclo_teleoperation/core/feedback_state.hpp"
+#include "cyclo_teleoperation/core/fixed_duration_slow_start.hpp"
 #include "cyclo_teleoperation/core/command_source_manager.hpp"
 
 namespace cyclo_teleoperation
@@ -93,6 +94,7 @@ public:
       group_state_count = std::max(group_state_count, static_cast<size_t>(group.id) + 1);
     }
     feedback_.configure(group_state_count);
+    grippers_.resize(group_state_count);
     selected_preset_ids_.assign(group_state_count, 1);
     context_group_states_.assign(group_state_count, ControlGroupState{});
     last_preset_states_.assign(group_state_count, 0);
@@ -224,7 +226,20 @@ private:
   void beginSourceSwitch(const ControlSource target)
   {
     source_manager_->suspendModelOutput();
-    publishHandoffHold();
+    if (target == ControlSource::kTeleoperation && feedbackFresh()) {
+      auto hold = robot_teleoperation_->followerAuxiliaryPosition();
+      for (const auto & group : robot_teleoperation_->modeConfiguration().control_groups) {
+        if (group.auxiliary_joints.size() != 1) {continue;}
+        const auto id = group.id;
+        if (const auto reference = action_input_->handoffGripper(group)) {
+          hold[id][0] = *reference;
+        } else if (!isDirectModelJoint() && action_input_->hasGripper(id)) {
+          hold[id] = feedback_.auxiliary()[id];
+        }
+        grippers_[id].last = hold[id];
+      }
+      publishHandoffHold(hold);
+    }
     source_manager_->allowJointOutput(source() == ControlSource::kTeleoperation);
     if (source() == ControlSource::kTeleoperation && modes_.ready() &&
       pose_sequences_->hasExitPose(modes_.active()))
@@ -243,13 +258,12 @@ private:
 
   ControlSource source() const {return source_manager_->activeSource();}
 
-  void publishHandoffHold()
+  void publishHandoffHold(const GroupAuxiliaryPositions & hold)
   {
     // Replace a pending direct trajectory with measured feedback at handoff.
     // Never called at startup/recovery; external publishers are not stopped by this hold.
     if (isDirectModelJoint() && feedbackFresh()) {
-      robot_teleoperation_->publish(robot_teleoperation_->followerPosition(),
-        robot_teleoperation_->followerAuxiliaryPosition());
+      robot_teleoperation_->publish(robot_teleoperation_->followerPosition(), hold);
     }
   }
 
@@ -312,7 +326,7 @@ private:
     }
     if (source() == ControlSource::kModelAction) {
       source_manager_->suspendModelOutput();
-      publishHandoffHold();
+      publishHandoffHold(robot_teleoperation_->followerAuxiliaryPosition());
       try {
         modes_.selectModel(mode);
         source_manager_->activateSource(source(), modes_.modelModes().at(mode).directJoint());
@@ -530,6 +544,16 @@ private:
     declare_parameter("control_frequency", 100.0);
     declare_parameter("joint_state_timeout", 0.5);
     declare_parameter("leader_command_timeout", 0.5);
+    rcl_interfaces::msg::ParameterDescriptor descriptor;
+    descriptor.read_only = true;
+    gripper_max_duration_ = declare_parameter("gripper_slow_start.max_duration", 1.0, descriptor);
+    gripper_full_error_ = declare_parameter(
+      "gripper_slow_start.error_for_max_duration", 1.138214, descriptor);
+    if (!std::isfinite(gripper_max_duration_) || gripper_max_duration_ < 0.0 ||
+      !std::isfinite(gripper_full_error_) || gripper_full_error_ <= 0.0)
+    {
+      throw std::invalid_argument("Invalid gripper slow start duration or error range");
+    }
 
     declare_parameter("hold.kp", 20.0);
     declare_parameter("hold.max_correction_velocity", 0.2);
@@ -689,7 +713,10 @@ private:
           "Follower feedback recovered; resetting references to current state");
     }
     const auto received = feedback_.accept(now(), get_parameter("joint_state_timeout").as_double());
-    if (received.interrupted) {active_groups_ = 0;}
+    if (received.interrupted) {
+      active_groups_ = 0;
+      resetGrippers();
+    }
     if (received.recovering && action_input_) {
       action_input_->clear();
     }
@@ -717,6 +744,7 @@ private:
     }
 
     leader_action_enabled_ = enabled;
+    if (!enabled) {resetGrippers();}
     if (action_input_) {action_input_->clear();}
     requested_groups_ = 0;
     active_groups_ = 0;
@@ -935,18 +963,68 @@ private:
     feedback_.initializeAuxiliary(*robot_teleoperation_);
   }
 
+  struct Gripper
+  {
+    Eigen::VectorXd last;
+    FixedDurationSlowStart ramp;
+    bool tracking = false;
+  };
+
+  void resetGrippers()
+  {
+    for (auto & grip : grippers_) {grip = Gripper{};}
+  }
+
+  void updateGripper(ControlGroupId id, bool active, bool fresh, double time)
+  {
+    auto & grip = grippers_[id];
+    const auto sequence = robot_teleoperation_->controlGroupStates()[id].leader_sequence;
+    const auto & target = robot_teleoperation_->leaderAuxiliaryReference()[id];
+    const auto & measured = robot_teleoperation_->followerAuxiliaryPosition()[id];
+    if (grip.last.size() == 0) {grip.last = measured;}
+    if (!active || !fresh) {
+      // Intentional pause freezes the last output, not the opening of a loaded gripper.
+      if (grip.tracking && containsControlGroup(requested_groups_, id)) {
+        grip.last = measured;
+      }
+      grip.tracking = false;
+    } else {
+      if (!grip.tracking) {
+        // As in MoveJ, wait for a trigger sample after activation: a paused
+        // sample can arrive after the enable event on the other topic.
+        grip.ramp.restart(sequence);
+        grip.tracking = true;
+      }
+      if (grip.ramp.waitingForCommand() || grip.ramp.active()) {
+        const double duration = grip.ramp.waitingForCommand() ? gripper_max_duration_ *
+          std::min(1.0, std::abs(target[0] - grip.last[0]) / gripper_full_error_) :
+          grip.ramp.duration();
+        grip.last = grip.ramp.update(grip.last, target, sequence, duration, time).position;
+      } else {
+        grip.last = target;
+      }
+    }
+    feedback_.auxiliary()[id] = grip.last;
+  }
+
   void publishCommand(const Eigen::VectorXd & command, const ModeOutput * output = nullptr)
   {
     if (!source_manager_->jointOutputAllowed()) {
       return;
     }
     const auto & leader_auxiliary = robot_teleoperation_->leaderAuxiliaryReference();
+    const auto time = now();
+    const auto raw = source() == ControlSource::kTeleoperation ?
+      feedback_.freshLeaders(time, get_parameter("leader_command_timeout").as_double(),
+        robot_teleoperation_->modeConfiguration()) : 0;
     for (const auto & group : robot_teleoperation_->modeConfiguration().control_groups) {
       const bool teleop_active = source() == ControlSource::kTeleoperation &&
         containsControlGroup(active_groups_, group.id);
       if (source() == ControlSource::kModelAction && action_input_->hasGripper(group.id)) {
         feedback_.auxiliary()[group.id] = leader_auxiliary[group.id];
         feedback_.auxiliaryHold()[group.id] = feedback_.auxiliary()[group.id];
+      } else if (leader_action_enabled_ && group.auxiliary_joints.size() == 1) {
+        updateGripper(group.id, teleop_active, containsControlGroup(raw, group.id), time.seconds());
       } else if (teleop_active) {
         feedback_.auxiliary()[group.id] = leader_auxiliary[group.id];
       } else {
@@ -966,6 +1044,10 @@ private:
           if (std::isfinite(target.second[i])) {
             command_target[i] = target.second[i];
             feedback_.auxiliaryHold()[target.first][i] = target.second[i];
+            if (command_target.size() == 1 && leader_action_enabled_) {
+              grippers_[target.first].last = command_target;
+              grippers_[target.first].tracking = false;
+            }
           }
         }
       }
@@ -1239,6 +1321,7 @@ private:
     if (!source_manager_->ready()) {return;}
     if (!feedbackFresh()) {
       if (feedback_.expire(*robot_teleoperation_)) {
+        resetGrippers();
         active_groups_ = 0;
         if (action_input_) {action_input_->clear();}
         if (source() == ControlSource::kModelAction && source_manager_->modelGranted()) {
@@ -1468,6 +1551,7 @@ private:
       syncCommandToFeedback();
       active_groups_ = 0;
       requested_groups_ = 0;
+      resetGrippers();
       feedback_.resetOwnership();
       pose_sequences_->cancelPresets(allGroups());
       pose_sequences_->cancelFinalInitialPoses(allGroups());
@@ -1533,6 +1617,8 @@ private:
   std::shared_ptr<RobotTeleoperation> robot_teleoperation_;
   ModeManager modes_;
   FeedbackState feedback_;
+  std::vector<Gripper> grippers_;
+  double gripper_max_duration_ = 0.0, gripper_full_error_ = 0.0;
   std::unique_ptr<PoseSequenceManager> pose_sequences_;
   std::unique_ptr<ControlRuntime> runtime_;
   std::unique_ptr<ActionInput> action_input_;

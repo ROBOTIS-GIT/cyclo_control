@@ -17,6 +17,7 @@
 #include <optional>
 #include <string>
 #include <vector>
+#include <control_msgs/msg/joint_trajectory_controller_state.hpp>
 #include <geometry_msgs/msg/pose_stamped.hpp>
 #include <tf2_msgs/msg/tf_message.hpp>
 #include "cyclo_teleoperation/core/robot_teleoperation.hpp"
@@ -36,6 +37,7 @@ public:
   void clearGroups(ControlGroupMask groups);
   ControlGroupMask freshGroups() const;
   bool hasGripper(ControlGroupId group) const {return gripper_received_.at(group);}
+  std::optional<double> handoffGripper(const ControlGroupConfiguration & group) const;
   void publishGrippers(const GroupAuxiliaryPositions & commands);
   const GroupCartesianReferences & cartesianReferences() const {return poses_;}
 
@@ -65,6 +67,10 @@ private:
   std::vector<rclcpp::Subscription<trajectory_msgs::msg::JointTrajectory>::SharedPtr> joints_;
   std::vector<rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr> pose_inputs_;
   std::vector<JointTrajectoryChannel> direct_channels_;
+  using ControllerState = control_msgs::msg::JointTrajectoryControllerState;
+  std::vector<rclcpp::Subscription<ControllerState>::SharedPtr> controller_inputs_;
+  std::vector<ControllerState::ConstSharedPtr> controller_states_;
+  std::vector<bool> immediate_direct_;
   std::vector<rclcpp::Subscription<trajectory_msgs::msg::JointTrajectory>::SharedPtr>
   direct_inputs_;
 };

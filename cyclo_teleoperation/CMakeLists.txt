@@ -9,6 +9,7 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
 endif()
 
 find_package(ament_cmake REQUIRED)
+find_package(control_msgs REQUIRED)
 find_package(cyclo_motion_controller_core REQUIRED)
 find_package(Eigen3 REQUIRED)
 find_package(geometry_msgs REQUIRED)
@@ -118,6 +119,7 @@ target_link_libraries(cyclo_teleoperation_node_runtime
   Eigen3::Eigen
 )
 ament_target_dependencies(cyclo_teleoperation_node_runtime
+  control_msgs
   geometry_msgs pluginlib rclcpp robotis_interfaces sensor_msgs std_msgs std_srvs tf2_msgs trajectory_msgs)
 
 # Both input sources share one process and switch through the source interface.

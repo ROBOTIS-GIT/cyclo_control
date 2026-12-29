@@ -37,6 +37,8 @@ ActionInput::ActionInput(
     size = std::max(size, static_cast<size_t>(group.id) + 1);
   }
   poses_.resize(size);
+  controller_states_.resize(size);
+  immediate_direct_.resize(size);
   gripper_outputs_.resize(size);
   joint_received_.resize(size); pose_received_.resize(size); gripper_received_.resize(size);
   joint_times_.assign(size, node.now()); pose_times_.assign(size, node.now());
@@ -57,6 +59,17 @@ ActionInput::ActionInput(
     const auto pose_topic = node.declare_parameter(
       prefix + ".pose_topic", "/action/" + group.name + "/pose");
     if (group.auxiliary_joints.size() == 1) {
+      std::string state_topic;
+      if (node.has_parameter(prefix + ".controller_state_topic") &&
+        node.get_parameter(prefix + ".controller_state_topic", state_topic) &&
+        !state_topic.empty())
+      {
+        controller_inputs_.push_back(node.create_subscription<ControllerState>(
+          state_topic, rclcpp::SensorDataQoS().keep_last(1),
+            [this, id](ControllerState::ConstSharedPtr state) {
+              controller_states_[id] = std::move(state);
+          }));
+      }
       gripper_outputs_[id] =
         node.create_publisher<trajectory_msgs::msg::JointTrajectory>(joint_topic, qos);
     }
@@ -141,6 +154,7 @@ ActionInput::ActionInput(
       channel.topic, qos,
         [this, id = channel.group_id](const trajectory_msgs::msg::JointTrajectory::SharedPtr msg) {
           if (!enabled_() || reference_type_() != "absolute_joint_position") {return;}
+          immediate_direct_[id] = false;
         // Observation only: the follower already receives this message directly. Validation
         // here protects status/FK; it cannot reject a command on behalf of the follower.
           rclcpp::Time stamp(0, 0, node_.get_clock()->get_clock_type());
@@ -158,6 +172,8 @@ ActionInput::ActionInput(
             return;
           }
           joint_received_[id] = true;
+          immediate_direct_[id] = msg->points.size() == 1 &&
+          rclcpp::Duration(msg->points.front().time_from_start).nanoseconds() == 0;
           gripper_received_[id] = true;
           joint_times_[id] = stamp.nanoseconds() == 0 ? node_.now() : stamp;
           if (stamp.nanoseconds() != 0) {joint_stamps_[id] = stamp;}
@@ -168,6 +184,32 @@ ActionInput::ActionInput(
         "Robot must expose a follower command channel for every control group");
   }
   clear();
+}
+
+std::optional<double> ActionInput::handoffGripper(const ControlGroupConfiguration & group) const
+{
+  if (group.auxiliary_joints.size() != 1) {return std::nullopt;}
+  const auto id = group.id;
+  // The controller reference is the current setpoint, not the endpoint of a queued
+  // trajectory or the measured opening of a gripper blocked by an object.
+  const auto & state = controller_states_[id];
+  if (state && state->reference.positions.size() == state->joint_names.size()) {
+    rclcpp::Time stamp(0, 0, reset_time_.get_clock_type());
+    const auto & names = state->joint_names;
+    const auto & name = group.auxiliary_joints.front().joint_name;
+    const auto it = std::find(names.begin(), names.end(), name);
+    if (it != names.end() && std::count(names.begin(), names.end(), name) == 1 &&
+      validStamp(state->header.stamp, reset_time_, stamp) && stamp.nanoseconds() != 0)
+    {
+      const double value = state->reference.positions[it - names.begin()];
+      if (std::isfinite(value)) {return value;}
+    }
+  }
+  // Some simulators do not publish JTC state. Never promote a waypoint to a hold.
+  if (immediate_direct_[id] && joint_received_[id] && containsControlGroup(freshGroups(), id)) {
+    return robot_.leaderAuxiliaryReference()[id][0];
+  }
+  return std::nullopt;
 }
 
 void ActionInput::publishGrippers(const GroupAuxiliaryPositions & commands)
@@ -206,6 +248,8 @@ bool ActionInput::validStamp(
 
 void ActionInput::clear()
 {
+  std::fill(controller_states_.begin(), controller_states_.end(), nullptr);
+  std::fill(immediate_direct_.begin(), immediate_direct_.end(), false);
   std::fill(joint_received_.begin(), joint_received_.end(), false);
   std::fill(pose_received_.begin(), pose_received_.end(), false);
   std::fill(gripper_received_.begin(), gripper_received_.end(), false);

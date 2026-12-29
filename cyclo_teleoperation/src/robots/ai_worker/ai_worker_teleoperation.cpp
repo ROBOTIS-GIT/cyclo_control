@@ -65,6 +65,14 @@ bool AIWorkerTeleoperation::configure(
   // Follower grippers are optional; leader triggers remain independent inputs.
   const auto right_gripper = node_->get_parameter(parameterName("right_gripper_joint")).as_string();
   const auto left_gripper = node_->get_parameter(parameterName("left_gripper_joint")).as_string();
+  if (!left_gripper.empty()) {
+    node.declare_parameter(
+      "commands.left.controller_state_topic", "/arm_l_controller/controller_state");
+  }
+  if (!right_gripper.empty()) {
+    node.declare_parameter(
+      "commands.right.controller_state_topic", "/arm_r_controller/controller_state");
+  }
   declare_string("leader_right_gripper_joint",
     right_gripper.empty() ? "gripper_r_joint1" : right_gripper);
   declare_string("leader_left_gripper_joint",
