@@ -309,7 +309,7 @@ void AbsolutePoseMode::trackSwivel(
   const double rate = tangent.dot(de - ds - fraction * (dw - ds)) / radius.norm() +
     axis.dot(target) * tangent.dot(dw - ds) / (arm.norm() * projected.norm());
   ramp = std::min(1.0, ramp + context.dt / 0.15);
-  double speed = std::clamp(10.0 * error * rate / (rate * rate + 0.01), -1.2, 1.2);
+  double speed = std::clamp(20.0 * error * rate / (rate * rate + 0.01), -1.5, 1.5);
   // Slow the whole null-space motion as any of its joints approaches a stop.
   // Clipping one axis in the QP instead could move the tool to satisfy the elbow.
   if (constraints_.positionEnabled()) {
