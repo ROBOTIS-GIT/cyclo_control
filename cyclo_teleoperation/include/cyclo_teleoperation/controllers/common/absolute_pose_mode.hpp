@@ -46,9 +46,11 @@ private:
     Eigen::Affine3d start = Eigen::Affine3d::Identity();
     Eigen::Affine3d anchor = Eigen::Affine3d::Identity();
     std::vector<bool> returning;
+    bool recovered = false;
     bool settled = false;
     double free_time = 0.0;
     double speed_cap = 0.6;
+    double acceleration_cap = 3.0;
     Eigen::VectorXd previous_velocity;
     double start_time = 0.0;
   };

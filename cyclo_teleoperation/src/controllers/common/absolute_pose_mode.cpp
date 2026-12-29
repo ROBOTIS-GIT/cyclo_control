@@ -198,7 +198,19 @@ bool AbsolutePoseMode::applyEntry(
       .toRotationMatrix();
   }
   const auto & ids = group.follower_joint_indices;
-  const double dv = 3.0 * context.dt;
+  const double previous_dv = entry.acceleration_cap * context.dt;
+  if (relative_ && entry.recovered && entry.acceleration_cap < 12.0) {
+    const auto & model = *configuration_.follower_kinematics;
+    const auto current = model.getPose(context.cartesian_references[group.id].anchor_frame)
+      .inverse() * model.getPose(group.follower_eef);
+    if ((goal.translation() - current.translation()).norm() < 0.02 &&
+      Eigen::AngleAxisd(current.linear().transpose() * goal.linear()).angle() < 0.1)
+    {
+      // Ease out the entry ramp without requiring the operator to stop moving.
+      entry.acceleration_cap = std::min(12.0, entry.acceleration_cap + 15.0 * context.dt);
+    }
+  }
+  const double dv = entry.acceleration_cap * context.dt;
   bool returning = false;
   bool limited = false;
   for (size_t j = 0; j < ids.size(); ++j) {
@@ -220,7 +232,7 @@ bool AbsolutePoseMode::applyEntry(
     const double v = context.follower_velocity[i];
     const double previous = entry.previous_velocity[j];
     limited |= std::abs(v) >= entry.speed_cap - 1e-3 ||
-      std::abs(v) >= std::max(dv, std::copysign(1.0, v) * previous + dv) - 1e-3;
+      std::abs(v) >= std::max(previous_dv, std::copysign(1.0, v) * previous + previous_dv) - 1e-3;
     entry.previous_velocity[j] = v;
     const double lo = std::max(-entry.speed_cap, std::min(-dv, v - dv));
     const double hi = std::min(entry.speed_cap, std::max(dv, v + dv));
@@ -229,6 +241,8 @@ bool AbsolutePoseMode::applyEntry(
   // Release only after several consecutive solutions fit inside the ramp.
   // An accelerating arm can be slow while still pushing against its rate limit.
   if (sample.complete && !returning) {
+    // Swivel can resume inside the limits even while the TCP is still catching up.
+    entry.recovered = true;
     entry.speed_cap += dv;
     entry.free_time = limited ? 0.0 : entry.free_time + context.dt;
     if (entry.free_time >= 0.15) {
@@ -262,7 +276,7 @@ void AbsolutePoseMode::trackSwivel(
   if (ref.anchor_frame.empty() || ids.size() != 7 || frames.elbow.empty()) {return;}
   auto & ramp = swivel_ramp_[group.id];
   const auto entry = entries_.find(group.id);
-  if (ref.elbow_direction.isZero() || (entry != entries_.end() && !entry->second.settled) ||
+  if (ref.elbow_direction.isZero() || (entry != entries_.end() && !entry->second.recovered) ||
     !model.hasLinkFrame(frames.shoulder) || !model.hasLinkFrame(frames.elbow) ||
     !model.hasLinkFrame(frames.wrist))
   {
