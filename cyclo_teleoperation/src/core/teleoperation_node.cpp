@@ -546,7 +546,7 @@ private:
     declare_parameter("leader_command_timeout", 0.5);
     rcl_interfaces::msg::ParameterDescriptor descriptor;
     descriptor.read_only = true;
-    gripper_max_duration_ = declare_parameter("gripper_slow_start.max_duration", 1.0, descriptor);
+    gripper_max_duration_ = declare_parameter("gripper_slow_start.max_duration", 5.0, descriptor);
     gripper_full_error_ = declare_parameter(
       "gripper_slow_start.error_for_max_duration", 1.138214, descriptor);
     if (!std::isfinite(gripper_max_duration_) || gripper_max_duration_ < 0.0 ||
