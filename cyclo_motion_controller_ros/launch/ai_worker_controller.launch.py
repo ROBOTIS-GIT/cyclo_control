@@ -36,13 +36,13 @@ def generate_launch_description():
     """Create the launch description for AI worker controllers."""
     model = LaunchConfiguration('model')
     model_prefix = PythonExpression([
-        "'' if '", model, "' in ('w1', 'w2') else 'ffw_'",
+        "'' if '", model, "' in ('w1', 'w2', 'w2_hx5') else 'ffw_'",
     ])
     declared_arguments = [
         DeclareLaunchArgument(
             'model',
             default_value='sg2',
-            choices=['sg2', 'bg2', 'w1', 'w2'],
+            choices=['sg2', 'bg2', 'w1', 'w2', 'sh5', 'w2_hx5'],
             description='Follower model used for the default URDF and SRDF paths.',
         ),
         DeclareLaunchArgument(
@@ -149,7 +149,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'disable_gripper_collisions',
             default_value='false',
-            description='Disable collision checking between arm_l_link7 and arm_r_link7.',
+            description='Use the modified SRDF to allow gripper or palm contact.',
         ),
         DeclareLaunchArgument(
             'leader_urdf_path',

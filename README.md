@@ -163,8 +163,7 @@ Launch AI Worker controllers:
 ros2 launch cyclo_motion_controller_ros ai_worker_controller.launch.py
 ```
 
-The default follower model is SG2. Select `model:=bg2`, `model:=w1`, or `model:=w2`
-for the corresponding follower. For example:
+The default follower model is SG2. Set `model` to match the follower.
 
 ```bash
 ros2 launch cyclo_motion_controller_ros ai_worker_controller.launch.py model:=w2 controller_type:=movel
@@ -177,7 +176,7 @@ Launch arguments:
 
 | Argument | Default | Description |
 | --- | --- | --- |
-| `model` | `sg2` | Follower model: `sg2`, `bg2`, `w1`, or `w2`. Sets the default URDF/SRDF paths. |
+| `model` | `sg2` | Follower model: `sg2`, `bg2`, `w1`, `w2`, `sh5`, or `w2_hx5`. Sets the default URDF/SRDF paths. |
 | `controller_type` | `movel` | Selects the controller mode. Available values are listed below. |
 | `config_file` | package default | Controller YAML file. |
 | `follower_urdf_path` | package default | Follower robot URDF. |
