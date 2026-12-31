@@ -160,9 +160,10 @@ class DexPilotOptimizer:
             self.robot.get_link_index(name)
             for name in self.computed_link_names
         ]
-        direction, motion = self._angular_weights()
+        direction, motion, self._pinch_dofs = self._finger_geometry()
         self.orientation_weight = direction if orientation_weight is None else orientation_weight
         self.norm_delta = motion if norm_delta is None else norm_delta
+        self._tracking_qpos = None
 
         (
             self.projected,
@@ -173,8 +174,8 @@ class DexPilotOptimizer:
 
         self.vector_scaling = self.build_vector_scaling()
 
-    def _angular_weights(self) -> Tuple[np.ndarray, np.ndarray]:
-        """Express direction and per-joint motion penalties in squared metres."""
+    def _finger_geometry(self) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+        """Derive angular costs and pinch degrees of freedom from the hand model."""
         q = self.robot.q0
         self.robot.compute_forward_kinematics(q)
         positions = np.array([
@@ -189,11 +190,23 @@ class DexPilotOptimizer:
         # rotations this is L² theta² / 2. The angular Jacobian identifies the
         # joints driving each tip, independently of joint order or hand side.
         motion = np.zeros(self.opt_dof)
-        for tip, length_sq in zip(self.tip_indices, lengths_sq):
+        pinch_dofs = np.zeros((self.num_fingers, self.opt_dof), dtype=bool)
+        for finger, tip in enumerate(self.tip_indices):
             link = self.computed_link_indices[tip]
-            jac = self.robot.compute_single_link_local_jacobian(q, link)
-            motion += 0.5 * length_sq * (jac[3:, self.idx_pin2target] ** 2).sum(axis=0)
-        return lengths_sq, motion
+            axes = self.robot.compute_single_link_local_jacobian(q, link)[3:]
+            target_axes = axes[:, self.idx_pin2target]
+            influence = (target_axes ** 2).sum(axis=0)
+            motion += 0.5 * lengths_sq[finger] * influence
+
+            # The thumb can oppose freely. A partner can bend in its own
+            # plane about axes parallel to its distal hinge. Pinocchio orders
+            # each joint after its ancestors, even on the mirrored hand.
+            if finger == 0:
+                pinch_dofs[finger] = influence > 0
+            else:
+                distal_axis = axes[:, np.flatnonzero(axes.any(axis=0))[-1]]
+                pinch_dofs[finger] = np.isclose(abs(distal_axis @ target_axes), 1)
+        return lengths_sq, motion, pinch_dofs
 
     def set_joint_limit(
         self,
@@ -269,31 +282,60 @@ class DexPilotOptimizer:
         last_qpos: np.ndarray,
         target_dir: Optional[np.ndarray] = None,
     ) -> np.ndarray:
-        """Solve for the next robot joint configuration."""
-        objective_fn = self.get_objective_function(
-            ref_value,
-            np.asarray(last_qpos, dtype=np.float64),
-            target_dir,
-        )
-
-        self.opt.set_min_objective(objective_fn)
+        """Track the hand, then close a pinch without changing the tracked spread."""
+        last_qpos = np.asarray(last_qpos, dtype=np.float64)
+        objective = self.get_objective_function(ref_value, last_qpos, target_dir)
+        partners = self.projected[:self.num_fingers - 1]
         try:
-            qpos = self.opt.optimize(last_qpos)
-            return np.asarray(qpos, dtype=np.float64)
+            if not partners.any():
+                self._tracking_qpos = None
+                self.opt.set_min_objective(objective)
+                return self.opt.optimize(last_qpos)
+
+            # Keep contact corrections out of the next tracking warm start.
+            prior = last_qpos if self._tracking_qpos is None else self._tracking_qpos
+            tracking = self.get_objective_function(ref_value, prior, target_dir, project=False)
+            self.opt.set_min_objective(tracking)
+            # Match the physical limits applied by the free-motion retargeter
+            # before reusing a solution obtained with NLopt's bound margin.
+            limits = self.robot.joint_limits[self.idx_pin2target]
+            tracked = np.clip(self.opt.optimize(prior), *limits.T)
+            self._tracking_qpos = tracked
+
+            # Equal bounds leave the other joints at this frame's tracked
+            # angles, so intentional spread still works throughout a pinch.
+            movable = self._pinch_dofs[0] | self._pinch_dofs[1:][partners].any(axis=0)
+            pinch = nlopt.opt(self.opt)
+            pinch.set_lower_bounds(np.where(movable, self.opt.get_lower_bounds(), tracked))
+            pinch.set_upper_bounds(np.where(movable, self.opt.get_upper_bounds(), tracked))
+            pinch.set_min_objective(objective)
+            return pinch.optimize(np.where(movable, last_qpos, tracked))
         except RuntimeError as error:
             print(error)
-            return np.asarray(last_qpos, dtype=np.float64)
+            return last_qpos
+
+    def _update_projection(self, distances: np.ndarray) -> None:
+        """Latch thumb contacts and the corresponding finger pairs once per frame."""
+        n = self.num_fingers - 1
+        partners = self.projected[:n]
+        partners[distances[:n] < self.project_dist] = True
+        partners[distances[:n] > self.escape_dist] = False
+        self.projected[n:] = (
+            partners[self.s2_project_index_origin] & partners[self.s2_project_index_task]
+            & (distances[n:] <= self.project_dist)
+        )
 
     def get_objective_function(
         self,
         target_vector: np.ndarray,
         last_qpos: np.ndarray,
         target_dir: Optional[np.ndarray] = None,
+        *,
+        project: bool = True,
     ) -> Callable[[np.ndarray, np.ndarray], float]:
-        """Build the NLopt objective for the current hand target."""
+        """Build the tracking objective, optionally projecting close finger pairs."""
         target_vector = np.asarray(target_vector, dtype=np.float64)
-
-        len_proj = self.num_fingers * (self.num_fingers - 1) // 2
+        len_proj = len(self.projected)
         len_s2 = len(self.s2_project_index_task)
         len_s1 = len_proj - len_s2
 
@@ -301,22 +343,11 @@ class DexPilotOptimizer:
         # touching landmarks must stay coincident even for unequal digit scales.
         normal_vec = target_vector * self.vector_scaling[:, None]
         target_vec_dist = np.linalg.norm(normal_vec[:len_proj], axis=1)
-        self.projected[:len_s1][
-            target_vec_dist[:len_s1] < self.project_dist
-        ] = True
-        self.projected[:len_s1][
-            target_vec_dist[:len_s1] > self.escape_dist
-        ] = False
-        self.projected[len_s1:len_proj] = np.logical_and(
-            self.projected[:len_s1][self.s2_project_index_origin],
-            self.projected[:len_s1][self.s2_project_index_task],
-        )
-        self.projected[len_s1:len_proj] = np.logical_and(
-            self.projected[len_s1:len_proj],
-            target_vec_dist[len_s1:len_proj] <= self.project_dist,
-        )
+        if project:
+            self._update_projection(target_vec_dist)
         # The first projection group consists of thumb minus each other tip.
-        contact = np.flatnonzero(self.projected[:len_s1])
+        projected = self.projected if project else np.zeros_like(self.projected)
+        contact = np.flatnonzero(projected[:len_s1])
         use_pads = self.pad_offsets is not None and contact.size > 0
         partners = contact + 1
 
@@ -325,7 +356,7 @@ class DexPilotOptimizer:
             [200] * len_s1 + [400] * len_s2,
             dtype=np.float64,
         )
-        weight_proj = np.where(self.projected, high_weight, normal_weight)
+        weight_proj = np.where(projected, high_weight, normal_weight)
         weight = np.concatenate(
             [
                 weight_proj,
@@ -342,10 +373,13 @@ class DexPilotOptimizer:
         tips = normal_vec[len_proj:]
         free_pairs = (tips[self.task_finger_indices[:len_proj] - 1]
                       - tips[self.origin_finger_indices[:len_proj] - 1])
-        pairs = np.where(self.projected[:, None], projected_vec, free_pairs)
+        pairs = np.where(projected[:, None], projected_vec, free_pairs)
         target_vec = np.concatenate([pairs, tips])
 
         num_vec = target_vec.shape[0]
+        # Keep the existing per-frame motion cost on the scale of the
+        # strongest vector. Otherwise projection overwhelms it at pinch onset.
+        norm_delta = self.norm_delta * (weight.max() / num_vec)
         target_dir_array = (
             np.asarray(target_dir, dtype=np.float64)
             if target_dir is not None
@@ -401,7 +435,7 @@ class DexPilotOptimizer:
             else:
                 dir_loss = 0.0
 
-            reg_loss = (self.norm_delta * (qpos - last_qpos) ** 2).sum()
+            reg_loss = (norm_delta * (qpos - last_qpos) ** 2).sum()
             total_loss = pos_loss + dir_loss + reg_loss + contact_loss
             result = float(total_loss)
 
@@ -438,7 +472,7 @@ class DexPilotOptimizer:
                     pad_grad[partners] = alignment_grad - vec_diff_grad[contact]
                     angular = tip_rot @ jacobians[self.tip_indices, 3:]
                     grad_qpos += np.einsum('ij,ijk->k', np.cross(pads, pad_grad), angular)
-                grad_qpos += 2 * self.norm_delta * (x - last_qpos)
+                grad_qpos += 2 * norm_delta * (x - last_qpos)
                 grad_out[:] = np.asarray(grad_qpos, dtype=np.float64)
 
             return result
