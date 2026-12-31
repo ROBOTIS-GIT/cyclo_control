@@ -225,7 +225,7 @@ VR and leader arguments:
 | `reactivate_topic` | `/reactivate` | Bool topic used to toggle the VR controller. |
 | `leader_urdf_path` | package default | Leader robot URDF used by `controller_type:=leader`. |
 | `arm` | `true` | Enables arm retargeting in `vr` mode. |
-| `arm_retargeter` | `bimanual` | Uses wrist displacement and optional grasp capture. Select `original` for the previous arm mapper. |
+| `arm_retargeter` | `bimanual` | Matches the operator's arm pose at activation, then tracks wrist displacement with optional grasp capture. Select `original` for the previous arm mapper. |
 | `use_sim_time` | `false` | Set to `true` for live VR with Gazebo. The bimanual arm mapper checks robot TF and joint feedback against `/clock`. |
 | `arm_translation_gain` | `1.0` | Robot metres per metre of shoulder-relative motion in the VR topics. |
 | `palm_contact` | `false` | Use the HX5 palm and finger geometry for a guarded approach on SH5 or BH5 with bimanual VR arms. |
@@ -264,9 +264,14 @@ use synchronized system clocks in both setups. The mapper preserves the incoming
 VR timestamps on its goals. Pausing Gazebo can trigger the feedback timeout.
 Resume simulation and toggle `/reactivate` off and on to reanchor.
 
-1. **Activate** with the usual VR control that sets `/reactivate` to true. Hold a comfortable
-   pose through the controller startup delay. The first valid sample anchors both VR wrists
-   to measured robot wrists. Toggle off and on to recenter.
+1. **Activate** with your arms close to the follower's current pose, hands apart and
+   both elbows tracked. Use the usual VR control that sets `/reactivate` to true.
+   The first complete frame places your upper-arm and forearm directions on the
+   measured robot shoulders using the follower URDF's neutral link lengths. Wrist
+   orientation comes directly from the VR pose in `base_link`. The controller checks
+   these goals against the measured wrists before enabling motion. If it reports
+   `Startup mismatch`, move closer to the robot's pose. Hold through the startup
+   delay until `Controller activated`. Toggle off and on to repeat alignment.
 2. **Approach independently.** Each wrist tracks the change in its position relative to
    its own shoulder and the change in its orientation in base axes. The robot lift follows
    TF. Fixed offsets and differences in shoulder width cancel. The gain applies **after**
@@ -284,8 +289,10 @@ Resume simulation and toggle `/reactivate` off and on to reanchor.
    close the fingers, detect contact or regulate grasp force.
 
 The mapper consumes `PoseStamped` samples in `base_link` on `/{r,l}_{shoulder,elbow,wrist}_pose`.
-Both shoulders and wrists must share a timestamp. Missing or straight elbows suppress
-the corresponding posture hint. The robot needs fresh TF for `arm_{r,l}_link{2,4,7}`.
+Alignment requires both shoulders, elbows and wrists at one timestamp. After alignment,
+only the two shoulders and wrists are required at each timestamp. Missing or straight
+elbows suppress the corresponding posture hint. Elbow motion alone cannot move a wrist
+goal. The robot needs fresh TF for `arm_{r,l}_link{2,4,7}`.
 Invalid frames and large single-frame jumps are rejected.
 If valid pairs stop, the controller stops issuing new arm trajectories after the timeout.
 Restore tracking and toggle `/reactivate` off and on. A source that re-stamps cached

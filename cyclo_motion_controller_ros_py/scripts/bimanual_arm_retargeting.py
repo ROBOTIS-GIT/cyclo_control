@@ -27,6 +27,7 @@ from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
 from rclpy.time import Time
 from retargeting.arm_retargeter import Arm, ArmRetargeter, CaptureError, MappingConfig, Pose
+from retargeting.robot_wrapper import RobotWrapper
 from scipy.spatial.transform import Rotation
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
@@ -36,6 +37,20 @@ from tf2_ros import Buffer, TransformException, TransformListener
 QOS = QoSProfile(reliability=ReliabilityPolicy.BEST_EFFORT, depth=1)
 SIDES = ('r', 'l')
 REQUIRED = {(side, joint) for side in SIDES for joint in ('shoulder', 'wrist')}
+
+
+def _arm_lengths(follower, links):
+    # Sample neutral FK once. The current link4-to-link7 distance varies
+    # with wrist pitch, so the parked wrist must not calibrate arm length.
+    model = RobotWrapper(follower)
+    model.compute_forward_kinematics(model.q0)
+    lengths = []
+    for side in SIDES:
+        shoulder, elbow, wrist = (
+            model.get_link_pose(model.get_link_index(links[side, joint]))[:3, 3]
+            for joint in ('shoulder', 'elbow', 'wrist'))
+        lengths.append((np.linalg.norm(elbow - shoulder), np.linalg.norm(wrist - elbow)))
+    return tuple(lengths)
 
 
 def _xyz(point):
@@ -101,7 +116,6 @@ class BimanualArmRetargeting(Node):
         self.last_tf_ns = 0
         self.last_tf_update = 0.0
         self.capture = False
-        self.mapper = ArmRetargeter(self.config)
         self.frames = {}
         self.links = {}
         self.outputs = {}
@@ -119,12 +133,14 @@ class BimanualArmRetargeting(Node):
                 self.outputs[side, goal] = self.create_publisher(
                     PoseStamped, param(topic + '_topic', '/' + topic), QOS,
                 )
+        follower = param('urdf_path', '')
+        self.arm_lengths = _arm_lengths(follower, self.links) if follower else None
+        self.mapper = ArmRetargeter(self.config, arm_lengths=self.arm_lengths)
         self.hands = {}
         self.fingers = {}
         if param('palm_contact', False):
             from retargeting.hx5_palm import HX5Palm
             description = get_package_share_directory('robotis_hand_description')
-            follower = param('urdf_path', '')
             revision = param('hand_revision', 'rev2')
             for side, name in zip(SIDES, ('right', 'left')):
                 self.hands[side] = HX5Palm(
@@ -154,7 +170,7 @@ class BimanualArmRetargeting(Node):
         self.capture = False
         self.frames.clear()
         self.fingers.clear()
-        self.mapper = ArmRetargeter(self.config)
+        self.mapper = ArmRetargeter(self.config, arm_lengths=self.arm_lengths)
 
     def _joints(self, msg):
         if not self.enabled or len(msg.name) != len(msg.position):
@@ -246,7 +262,11 @@ class BimanualArmRetargeting(Node):
         return tuple(arms)
 
     def _flush(self):
-        stamps = [t for t, frame in self.frames.items() if REQUIRED <= frame.keys()]
+        # The timer can run between wrist and elbow callbacks. Registration
+        # needs both complete arms. After that, elbows are optional hints.
+        aligning = self.arm_lengths is not None and self.mapper.stamp_ns is None
+        required = self.links.keys() if aligning else REQUIRED
+        stamps = [t for t, frame in self.frames.items() if required <= frame.keys()]
         if not stamps:
             return
         stamp = max(stamps)

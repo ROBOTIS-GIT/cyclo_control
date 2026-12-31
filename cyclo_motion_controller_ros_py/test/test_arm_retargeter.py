@@ -88,6 +88,55 @@ def _robot_arm(model, pitch):
 class TestArmRetargeter(unittest.TestCase):
     """Exercise operator variation, rigid motion and rejection paths."""
 
+    def test_register_arm_directions_and_absolute_wrist_orientation(self):
+        """Changing the parked wrists or operator size must not change the initial goals."""
+        lengths = ((0.30, 0.35), (0.29, 0.33))
+        for scale in (0.8, 1., 1.4):
+            human = _pair(0.37, 0.23, 0.45, scale)
+            for parked in (_pair(), _pair(forearm=0.2, sweep=-0.9)):
+                mapper = ArmRetargeter(DIRECT, arm_lengths=lengths)
+                first = mapper.update(STEP, human, parked)
+                for h, r, g, (upper, lower) in zip(human, parked, first, lengths):
+                    elbow = r.shoulder + [0., 0., -upper]
+                    direction = h.wrist.position - h.elbow
+                    wrist = elbow + lower * direction / np.linalg.norm(direction)
+                    assert_allclose(g.elbow, elbow, atol=1e-10)
+                    _assert_pose(g.wrist, Pose(wrist, h.wrist.rotation))
+                # Wrist motion stays independent of subsequent elbow motion and tracking loss.
+                for k, delta in enumerate(np.eye(3) * 0.025, start=2):
+                    right = replace(_move(human[0], delta), elbow=None)
+                    left = replace(human[1], elbow=human[1].elbow + [0., 0.04, 0.])
+                    moved = mapper.update(k * STEP, (right, left), parked)
+                    _assert_pose(moved[0].wrist, _move(first[0], delta).wrist)
+                    _assert_pose(moved[1].wrist, first[1].wrist)
+
+    def test_reject_incomplete_or_overlapping_registration(self):
+        """Wait for one valid pair before committing either initial pose."""
+        mapper = ArmRetargeter(DIRECT, arm_lengths=((0.3, 0.28),) * 2)
+        arms = _pair()
+        for elbow in (None, arms[0].shoulder, arms[0].wrist.position):
+            with self.assertRaises(ValueError):
+                mapper.update(STEP, (replace(arms[0], elbow=elbow), arms[1]), arms)
+            self.assertIsNone(mapper.stamp_ns)
+        with self.assertRaisesRegex(ValueError, 'Separate'):
+            mapper.update(STEP, arms, _pair(span=0.04), palms=_palms())
+        self.assertIsNone(mapper.stamp_ns)
+        mapper.update(STEP, arms, arms, palms=_palms())
+        self.assertEqual(mapper.stamp_ns, STEP)
+
+    def test_fitted_grasp_release(self):
+        """Release a captured pair without refitting the operator's squeezed pose."""
+        mapper = ArmRetargeter(DIRECT, arm_lengths=((0.3, 0.28),) * 2)
+        human = _pair()
+        first = mapper.update(STEP, human, _pair(forearm=0.21))
+        mapper.update(2 * STEP, human, first, True)
+        squeezed = (_move(human[0], [0., 0.04, 0.]), _move(human[1], [0., -0.04, 0.]))
+        held = mapper.update(3 * STEP, squeezed, first, True)
+        for i in (4, 5):
+            free = mapper.update(i * STEP, squeezed, first)
+            for actual, expected in zip(free, held):
+                _assert_pose(actual.wrist, expected.wrist)
+
     def test_stationary_hand_and_moving_hand_across_operators(self):
         """Move one hand through 30 degrees for 204 body proportions."""
         robot = _pair()

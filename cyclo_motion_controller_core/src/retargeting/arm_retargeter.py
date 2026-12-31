@@ -107,6 +107,23 @@ def _wrist_span(arms, gain):
     return gain * (arms[1].wrist.position - arms[0].wrist.position)
 
 
+def _fit_arm(human: Arm, shoulder: np.ndarray, lengths: tuple[float, float]) -> Arm:
+    """Place the tracked arm directions on the follower's shoulder once at activation."""
+    if human.elbow is None:
+        raise ValueError('Waiting for both tracked elbows to align the arms')
+
+    def segment(direction, length):
+        distance = norm(direction)
+        if distance < 1e-6 or not np.isfinite(length) or length <= 0:
+            raise ValueError('Invalid arm segment for alignment')
+        return direction * (length / distance)
+
+    elbow = shoulder + segment(human.elbow - human.shoulder, lengths[0])
+    wrist = elbow + segment(human.wrist.position - human.elbow, lengths[1])
+    # The publisher has already mapped both orientations to link7 in base axes.
+    return Arm(shoulder, Pose(wrist, human.wrist.rotation), elbow)
+
+
 def _palm_approach(human, wrists, palms, gain, palm_range):
     """Remove the relative clutch offset in proportion to available closure."""
     initial, limit = palm_range
@@ -161,7 +178,7 @@ def _separate_hands(wrists, palms, axis, clearance):
     if ordered and distance > 0 and distance >= minimum(span / distance):
         return wrists
     if axis is None:
-        raise ValueError('Separate the hands before leaving palm approach')
+        raise ValueError('Separate the hands to establish a clear wrist pair')
     shift = axis * max(0., minimum(axis) - span @ axis) / 2
     return (Pose(wrists[0].position - shift, wrists[0].rotation),
             Pose(wrists[1].position + shift, wrists[1].rotation))
@@ -238,9 +255,10 @@ class CaptureError(ValueError):
 class ArmRetargeter:
     """Map one activation at a time, rejecting discontinuities before filtering."""
 
-    def __init__(self, config: MappingConfig = MappingConfig()):
-        """Start an uncalibrated session with the grasp released."""
+    def __init__(self, config: MappingConfig = MappingConfig(), *, arm_lengths=None):
+        """Fit the initial pose with model lengths, or clutch for displacement-only inputs."""
         self.config = config
+        self.arm_lengths = arm_lengths
         self.locked = False
         self.palm_active = False
         self.stamp_ns = None
@@ -320,20 +338,34 @@ class ArmRetargeter:
                     raise ValueError('VR wrist jump')
 
         palm_active = False
+        posture = robot
         if self.stamp_ns is None or capture != self.locked:
             if capture and self._goals is not None:
                 for r, last in zip(robot, self._goals):
                     if not _close(r.wrist, last, cfg.capture_position_tolerance,
                                   cfg.capture_rotation_tolerance):
                         raise CaptureError('Wait for the wrists to settle before grasp capture')
-            # Capture measured wrists. On release use the last rigid commands
-            # so any squeezing while carrying cannot cause a jump.
-            if self._goals is None or capture:
-                goals = tuple(r.wrist for r in robot)
+            # Use both tracked segments only for the initial registration.
+            # A moving elbow must not move a stationary wrist during manipulation.
+            if self._goals is None and not capture and self.arm_lengths is not None:
+                anchors = tuple(
+                    _fit_arm(h, r.shoulder, lengths)
+                    for h, r, lengths in zip(human, robot, self.arm_lengths, strict=True)
+                )
+            elif self._goals is None or capture:
+                anchors = robot
             else:
-                goals = self._goals
+                # Release from the last rigid commands, even after a squeeze.
+                anchors = tuple(Arm(r.shoulder, g, r.elbow) for r, g in zip(robot, self._goals))
+            goals = tuple(a.wrist for a in anchors)
+            if self._goals is None and not capture:
+                # Register swivel and wrist from the same pose. Reject a
+                # fitted pair with no separation before saving either arm.
+                posture = anchors
+                if palms is not None and self.arm_lengths is not None:
+                    _separate_hands(goals, palms, None, cfg.palm_clearance)
             self._human_anchor = human
-            self._robot_anchor = tuple(Arm(r.shoulder, g, r.elbow) for r, g in zip(robot, goals))
+            self._robot_anchor = anchors
             # Freeze the travel range at clutch. Finger motion only changes
             # the live separation constraint, never the calibration.
             self._palm_range = None
@@ -355,4 +387,4 @@ class ArmRetargeter:
         self.palm_active = palm_active
         self._previous, self._goals, self.stamp_ns = human, goals, stamp_ns
         return tuple(Arm(r.shoulder, goal, self._elbow(i, h, r))
-                     for i, (h, r, goal) in enumerate(zip(human, robot, goals)))
+                     for i, (h, r, goal) in enumerate(zip(human, posture, goals)))

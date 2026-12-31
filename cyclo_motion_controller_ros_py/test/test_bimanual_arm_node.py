@@ -29,11 +29,21 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Bool
 
 
+def _follower(model):
+    package = Path(__file__).resolve().parents[2] / 'cyclo_motion_controller_models'
+    if not package.is_dir():
+        package = Path(get_package_share_directory('cyclo_motion_controller_models'))
+    return package / 'models' / 'ai_worker' / f'ffw_{model}_follower.urdf'
+
+
 @pytest.fixture
-def node(monkeypatch):
+def node(monkeypatch, request):
     """Use a deterministic clock, local TF buffer and in-memory outputs."""
     monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'OFF')
-    rclpy.init(args=[])
+    args = []
+    if hasattr(request, 'param'):
+        args = ['--ros-args', '-p', f'urdf_path:={_follower(request.param)}']
+    rclpy.init(args=args)
     mapper = BimanualArmRetargeting()
     try:
         mapper.outputs = {key: Mock() for key in mapper.outputs}
@@ -80,6 +90,31 @@ def _send(node, frame):
     node._flush()
     right, left = (node.outputs[side, 'goal'].publish for side in ('r', 'l'))
     assert right.call_count == left.call_count
+
+
+@pytest.mark.parametrize('node', ['sh5', 'bh5'], indirect=True)
+def test_model_alignment_and_late_initial_elbow(node):
+    """Align both sides from the URDF, even if the timer fires before the last elbow."""
+    frame = _frame(node, 40)
+    elbow = frame.pop(('l', 'elbow'))
+    wrist = frame['r', 'wrist'].pose
+    wrist.orientation.w = wrist.orientation.y = np.sqrt(0.5)
+    _send(node, frame)
+    publish = node.outputs['r', 'goal'].publish
+    publish.assert_not_called()
+    node._track(('l', 'elbow'), elbow)
+    publish.assert_called_once()
+    goal = publish.call_args.args[0].pose
+    # Link2 to link4 and link4 to link7 in the SH5/BH5 neutral model.
+    assert goal.position.x == pytest.approx(np.hypot(0.041004, 0.3415))
+    assert goal.position.z == pytest.approx(1.3 - np.hypot(0.041004, 0.3))
+    assert goal.orientation.y == pytest.approx(wrist.orientation.y)
+    assert goal.orientation.w == pytest.approx(wrist.orientation.w)
+    frame = _frame(node, 80)
+    frame['r', 'wrist'].pose = wrist
+    del frame['r', 'elbow']
+    _send(node, frame)
+    assert publish.call_count == 2
 
 
 def test_incomplete_and_invalid_batches(node):
@@ -219,10 +254,7 @@ def test_hx5_mount_and_finger_envelope(model):
     except PackageNotFoundError:
         pytest.skip('HX5 hand meshes are optional for non-hand robots')
     from retargeting.hx5_palm import HX5Palm
-    package = Path(__file__).resolve().parents[2] / 'cyclo_motion_controller_models'
-    if not package.is_dir():
-        package = Path(get_package_share_directory('cyclo_motion_controller_models'))
-    urdf = package / 'models' / 'ai_worker' / f'ffw_{model}_follower.urdf'
+    urdf = _follower(model)
     for side, sign in (('right', 1), ('left', -1)):
         name = side[0]
         hand = HX5Palm(urdf, f'arm_{name}_link7', side, folder, 'rev2')
