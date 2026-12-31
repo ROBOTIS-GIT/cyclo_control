@@ -80,6 +80,31 @@ void VRController::setDesiredTaskVel(
   link_xdot_desired_ = link_xdot_desired;
 }
 
+void VRController::setGraspTask(
+  const std::string & right_link, const std::string & left_link,
+  const Eigen::Affine3d & right_to_left,
+  const common::Vector6d & gains, const common::Vector6d & weights)
+{
+  const Eigen::Affine3d right = robot_data_->getPose(right_link);
+  const Eigen::Affine3d left = robot_data_->getPose(left_link);
+  const Eigen::Affine3d target = right * right_to_left;
+  // Both Jacobians are world-aligned at their respective wrist origins. Shift
+  // the right twist to the desired left origin before taking the difference.
+  const Eigen::MatrixXd jr = robot_data_->getJacobian(right_link);
+  grasp_jacobian_ = robot_data_->getJacobian(left_link) - jr;
+  grasp_jacobian_.topRows<3>() +=
+    common::skewSymmetric(target.translation() - right.translation()) * jr.bottomRows<3>();
+  grasp_velocity_.head<3>() = target.translation() - left.translation();
+  grasp_velocity_.tail<3>() = common::shortestOrientationError(target.linear(), left.linear());
+  grasp_velocity_ = gains.cwiseProduct(grasp_velocity_);
+  grasp_weights_ = weights;
+}
+
+void VRController::clearGraspTask()
+{
+  grasp_weights_.setZero();
+}
+
 bool VRController::getOptJointVel(Eigen::VectorXd & opt_qdot)
 {
   Eigen::MatrixXd sol;
@@ -130,6 +155,13 @@ void VRController::setCost()
       si_index_.qdot_size) += 2.0 * J_i.transpose() * w_tracking.asDiagonal() * J_i;
     q_ds_.segment(si_index_.qdot_start, si_index_.qdot_size) +=
       -2.0 * J_i.transpose() * w_tracking.asDiagonal() * xdot_desired;
+  }
+
+  if (!grasp_weights_.isZero()) {
+    const Eigen::MatrixXd jt_w = grasp_jacobian_.transpose() * grasp_weights_.asDiagonal();
+    P_ds_.block(si_index_.qdot_start, si_index_.qdot_start, joint_dof_, joint_dof_) +=
+      2.0 * jt_w * grasp_jacobian_;
+    q_ds_.segment(si_index_.qdot_start, joint_dof_) -= 2.0 * jt_w * grasp_velocity_;
   }
 
   P_ds_.block(

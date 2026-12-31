@@ -91,7 +91,7 @@ This repository provides control packages for the ROBOTIS Physical AI lineup.
 - `include/cyclo_motion_controller_core/optimization/`: QP definitions and solver interfaces.
 - `src/controllers/`: Controller implementations for AI Worker and OpenManipulator.
 - `src/kinematics/`: Kinematics solver implementation.
-- `src/retargeting/`: Python retargeting utilities (dex-retargeting based hand retargeting and the robot wrapper used by arm retargeting).
+- `src/retargeting/` contains the VR arm mapper, dex-retargeting hand utilities and robot wrapper.
 - `src/refined_retargeting/`: ROBOTIS hand retargeting with a thumb pinch solver (see [ROBOTIS HX5-D20 Hand Retargeting](#robotis-hx5-d20-hand-retargeting)).
 
 `cyclo_motion_controller_ros/`
@@ -163,7 +163,7 @@ Launch AI Worker controllers:
 ros2 launch cyclo_motion_controller_ros ai_worker_controller.launch.py
 ```
 
-The default follower model is SG2. Select `model:=bg2`, `model:=w1`, or `model:=w2`
+The default follower model is SG2. Select `model:=bg2`, `model:=sh5`, `model:=bh5`, `model:=w1`, or `model:=w2`
 for the corresponding follower. For example:
 
 ```bash
@@ -177,7 +177,7 @@ Launch arguments:
 
 | Argument | Default | Description |
 | --- | --- | --- |
-| `model` | `sg2` | Follower model: `sg2`, `bg2`, `w1`, or `w2`. Sets the default URDF/SRDF paths. |
+| `model` | `sg2` | Selects the URDF and SRDF for `sg2`, `bg2`, `sh5`, `bh5`, `w1`, or `w2`. |
 | `controller_type` | `movel` | Selects the controller mode. Available values are listed below. |
 | `config_file` | package default | Controller YAML file. |
 | `follower_urdf_path` | package default | Follower robot URDF. |
@@ -225,9 +225,100 @@ VR and leader arguments:
 | `reactivate_topic` | `/reactivate` | Bool topic used to toggle the VR controller. |
 | `leader_urdf_path` | package default | Leader robot URDF used by `controller_type:=leader`. |
 | `arm` | `true` | Enables arm retargeting in `vr` mode. |
+| `arm_retargeter` | `bimanual` | Uses wrist displacement and optional grasp capture. Select `original` for the previous arm mapper. |
+| `arm_translation_gain` | `1.0` | Robot metres per metre of shoulder-relative motion in the VR topics. |
+| `palm_contact` | `false` | Use the HX5 palm and finger geometry for a guarded approach on SH5 or BH5 with bimanual VR arms. |
+| `vr_goal_timeout` | `0.25` | Maximum age and gap in seconds for the bimanual mapper and controller. |
+| `grasp_capture_topic` | `/capture_grasp` | Bool topic to capture or release the current two-wrist transform. |
 | `hand` | `false` | Enables hand retargeting in `vr` mode. |
 | `hand_retargeter` | `original` | Hand retargeting node: `refined` (`hand_retargeting`) or `original` (`retargeting_teleop`). |
 | `hand_revision` | `rev2` | Hand model of the refined node, `urdf/hx5_d20_<revision>` of `robotis_hand_description`. The original node uses the included rev2 URDFs with meshes from `robotis_hand_description`. |
+
+#### Bimanual VR manipulation
+
+Rebuild the core, Python and ROS packages together. For an SH5 with a calibrated
+[refined hand retargeter](#robotis-hx5-d20-hand-retargeting), launch with
+
+```bash
+ros2 launch cyclo_motion_controller_ros ai_worker_controller.launch.py \
+  controller_type:=vr model:=sh5 arm_retargeter:=bimanual hand:=true hand_retargeter:=refined
+```
+
+For arms alone, omit the two hand arguments. Select the follower model that matches
+your robot. The arm mapper leaves finger commands to the selected hand node.
+`arm:=false`, leader mode and `arm_retargeter:=original` bypass the new controller behavior.
+
+1. **Activate** with the usual VR control that sets `/reactivate` to true. Hold a comfortable
+   pose through the controller startup delay. The first valid sample anchors both VR wrists
+   to measured robot wrists. Toggle off and on to recenter.
+2. **Approach independently.** Each wrist tracks the change in its position relative to
+   its own shoulder and the change in its orientation in base axes. The robot lift follows
+   TF. Fixed offsets and differences in shoulder width cancel. The gain applies **after**
+   any publisher scaling. For example, a publisher scale of 1.1 and
+   `arm_translation_gain:=0.90909` give approximately one-to-one travel.
+3. **Carry together.** Once both wrists have settled, send `std_msgs/msg/Bool` true on
+   `/capture_grasp`. The mapper records the measured wrist pair. It follows the two hands'
+   midpoint displacement and fits a common rotation to both wrist orientations and the
+   line between the hands. Filtering this common motion preserves the full relative
+   transform of the two goals, including when the operator squeezes. Wait for the
+   `Grasp captured` log. If either wrist is more than 3 cm or 10 degrees from its last
+   goal, capture is declined and independent control continues. Retry after settling.
+4. **Release** by sending false on the same topic. Independent motion resumes from the
+   last paired goals. The capture signal controls arm coordination only. It does not
+   close the fingers, detect contact or regulate grasp force.
+
+The mapper consumes `PoseStamped` samples in `base_link` on `/{r,l}_{shoulder,elbow,wrist}_pose`.
+Both shoulders and wrists must share a timestamp. Missing or straight elbows suppress
+the corresponding posture hint. The robot needs fresh TF for `arm_{r,l}_link{2,4,7}`.
+Use synchronized ROS clocks. Invalid frames and large single-frame jumps are rejected.
+If valid pairs stop, the controller stops issuing new arm trajectories after the timeout.
+Restore tracking and toggle `/reactivate` off and on. A source that re-stamps cached
+poses can hide tracking loss from this check.
+
+The controller matches both `/{r,l}_goal_pose` stamps. It uses same-frame
+`/{r,l}_subgoal_pose` elbow hints and, during palm approach or capture, `/vr/grasp_pose` (left wrist in
+the right wrist frame). The QP gives the relative pose a soft weight alongside
+the wrist tasks, joint limits and collision terms. Actual motion can differ from the
+goals. Tune `smoothing_time` in seconds, capture tolerances, `vr_swivel_weight` and
+`grasp_weight_scale` in [ai_worker_config.yaml](cyclo_motion_controller_ros/config/ai_worker_config.yaml).
+
+##### Guarded HX5 palm approach
+
+For SH5 or BH5, add `palm_contact:=true` to the bimanual VR launch above. Use
+`model:=sh5` or `model:=bh5` explicitly. The `hand` flag starts a finger retargeter
+and does not select the arm collision model. Keep gripper collisions enabled.
+
+The mapper reads the fixed hand mounts from the selected follower URDF and the
+articulated hand collision meshes from the installed `robotis_hand_description`
+package. Set `hand_revision` to the fitted HX5 revision. Each hand needs a fresh,
+stamped `sensor_msgs/JointState` containing all 20 named finger positions on
+`joint_states_topic` (default `/joint_states`). The two hands can arrive separately.
+Missing or invalid feedback stops new goal pairs. After a tracking timeout,
+reactivate with fresh feedback.
+
+Start with hands apart and grasp capture released. As the operator closes opposing
+hands, the mapper blends from shoulder-relative motion to the relative pose of
+two virtual HX5 palms on the VR wrists. The transition distance depends on palm
+width and the difference between the starting wrist spans. The mapper preserves
+the palm midpoint and intentional forward or vertical offsets. It updates the
+relative task every frame. Explicit grasp capture takes precedence and freezes
+the measured wrist relationship until release.
+
+The closest target is limited by projecting the current finger and palm link
+boxes onto the approach axis. `palm_clearance` in the arm mapper configuration
+adds a 10 mm target gap by default. The controller still applies its own wrist,
+camera and arm collision constraints. A protruding thumb can keep flat palms
+apart. This is a geometric approach target. It does not measure contact, regulate
+force or guarantee a physical clearance during motion. The selected hand
+retargeter remains responsible for the fingers.
+
+Run the numerical regressions with NumPy and SciPy from the repository root.
+
+```bash
+PYTHONPATH=cyclo_motion_controller_core/src python3 -m unittest cyclo_motion_controller_ros_py/test/test_arm_retargeter.py
+```
+
+#### Interactive markers and motion commands
 
 When `controller_type:=movel` and `start_interactive_marker:=true`, `ai_worker_controller.launch.py` starts two configurable interactive markers:
 
@@ -454,14 +545,23 @@ ros2 launch cyclo_motion_controller_models view_omy_f3m.launch.py
 
 ## ROBOTIS HX5-D20 Hand Retargeting
 
-Retargets a streamed 21-point human hand skeleton (data glove, VR hand tracking, etc.) to the 20 joints of the ROBOTIS HX5-D20 hand. The index to little fingers copy the human joint angles relative to an open-hand calibration; the thumb is solved by IK on the scaled human thumb tip, with a pinch term that brings it into contact with the nearest fingertip. The left and right HX5-D20 models are exact mirror images, so both hands are computed with the left-hand model; right-hand input points and output joint signs are mirrored. The code is in `cyclo_motion_controller_core/src/refined_retargeting/` (`retargeter.py`, `thumb_pinch.py`, `hand_kinematics.py`). The original dex-retargeting hand retargeting stays in `src/retargeting/` (`ros2 run cyclo_motion_controller_ros_py retargeting_teleop`).
+In AI Worker VR mode (`controller_type:=vr`), set `hand:=true` and select one hand retargeter for both hands. Each side has its own calibration and tracking state. Both modes interpret the five input tips as fingertip landmarks and use the robot's pad surfaces for pinch contact.
 
-The pad point of each fingertip is where the pad normal through the fingertip frame leaves the fingertip collision mesh, so other hand revisions work without code changes; pass `pad_offsets` to set them by hand.
+- **`hand_retargeter:=original`** runs [DexPilot](cyclo_motion_controller_core/src/retargeting/optimizer.py) (`retargeting_teleop`). Hold both hands open for the first tracked frame. The optimizer converts angular errors and joint motion into distance costs using each finger's distal length from its URDF. It checks pinch thresholds after scaling the input to the robot and encourages opposing pads to meet during a pinch.
+- **`hand_retargeter:=refined`** runs [`hand_retargeting`](cyclo_motion_controller_core/src/refined_retargeting/) with the saved calibrations described below. The index through little fingers copy angles relative to the open hand. Thumb IK tracks the wrist-relative landmark at the robot's fingertip frame. The right hand uses mirrored inputs and joint signs with the left-hand model.
+
+The pad point is where the pad normal through the fingertip frame exits the collision mesh. Install `robotis_hand_description` for the meshes. Python callers can instead supply `pad_offsets` as five local XYZ offsets in metres, thumb first. If the meshes are unavailable, DexPilot warns and falls back to its original fingertip-frame projection. A small predicted pad gap alone does not establish grip force or collision-free motion.
+
+Run the offline hand regressions from the repository root with the core Python dependencies installed. The tests generate landmarks from the included hand models and use synthetic pad thicknesses.
+
+```bash
+PYTHONPATH="cyclo_motion_controller_core/src:${PYTHONPATH}" python3 -m unittest discover -s cyclo_motion_controller_ros_py/test -p test_hand_retargeting.py
+```
 
 **Input**: `(21, 3)` points in metres in MediaPipe order (wrist, then 4 points per finger, thumb first), wrist at the origin, +x out of the palm and +z toward the fingers.
 **Output**: `joint1..20` in radians.
 
-### 1. Calibrate
+### 1. Calibrate the refined retargeter
 
 Finger angles are measured from an open hand, so calibrate each hand once before teleoperation. With hand tracking streaming (VR: `/reactivate` `true`), run this and hold the hands open and flat when asked:
 

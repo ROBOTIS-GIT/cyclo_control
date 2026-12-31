@@ -19,6 +19,8 @@
 #include <Eigen/Dense>
 #include <Eigen/Geometry>
 
+#include <chrono>
+#include <cstdint>
 #include <map>
 #include <memory>
 #include <string>
@@ -68,6 +70,10 @@ private:
   double collision_buffer_;
   double collision_safe_distance_;
   double joint_state_timeout_;
+  bool bimanual_retargeting_;
+  double vr_goal_timeout_;
+  double grasp_weight_scale_;
+  std::string base_frame_;
   std::string reactivate_topic_;
   std::string r_goal_pose_topic_;
   std::string l_goal_pose_topic_;
@@ -97,6 +103,7 @@ private:
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr l_goal_pose_sub_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr r_elbow_pose_sub_;
   rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr l_elbow_pose_sub_;
+  rclcpp::Subscription<geometry_msgs::msg::PoseStamped>::SharedPtr grasp_pose_sub_;
   rclcpp::Subscription<sensor_msgs::msg::JointState>::SharedPtr joint_state_sub_;
   rclcpp::Subscription<trajectory_msgs::msg::JointTrajectory>::SharedPtr right_raw_traj_sub_;
   rclcpp::Subscription<trajectory_msgs::msg::JointTrajectory>::SharedPtr left_raw_traj_sub_;
@@ -137,6 +144,14 @@ private:
   Eigen::Affine3d l_goal_pose_;
   Eigen::Affine3d r_elbow_pose_;
   Eigen::Affine3d l_elbow_pose_;
+
+  // The VR mapper emits one time stamp for both wrists and any auxiliary tasks.
+  geometry_msgs::msg::PoseStamped::SharedPtr pending_right_, pending_left_;
+  int64_t activation_stamp_ = 0;
+  int64_t goal_stamp_ = 0;
+  int64_t r_elbow_stamp_ = 0, l_elbow_stamp_ = 0, grasp_stamp_ = 0;
+  std::chrono::steady_clock::time_point last_goal_pair_;
+  Eigen::Affine3d grasp_pose_ = Eigen::Affine3d::Identity();
 
   bool r_goal_pose_received_;
   bool l_goal_pose_received_;
@@ -189,6 +204,9 @@ private:
   void referenceDivergenceCallback(const std_msgs::msg::Bool::SharedPtr msg);
   void reactivateCallback(const std_msgs::msg::Bool::SharedPtr msg);
   void controlLoopCallback();
+  bool validReference(const geometry_msgs::msg::PoseStamped & msg, const std::string & frame);
+  void receiveWrist(const geometry_msgs::msg::PoseStamped::SharedPtr & msg, bool right);
+  void resetReferences();
 
         // Helper functions
   void initializeJointConfig();

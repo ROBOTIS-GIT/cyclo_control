@@ -55,6 +55,19 @@ VRController::VRController()
   collision_buffer_ = this->declare_parameter("collision_buffer", 0.05);
   collision_safe_distance_ = this->declare_parameter("collision_safe_distance", 0.02);
   joint_state_timeout_ = this->declare_parameter("joint_state_timeout", 0.5);
+  bimanual_retargeting_ = this->declare_parameter("bimanual_retargeting", false);
+  vr_goal_timeout_ = this->declare_parameter("vr_goal_timeout", 0.25);
+  grasp_weight_scale_ = this->declare_parameter("grasp_weight_scale", 4.0);
+  base_frame_ = this->declare_parameter("base_frame", "base_link");
+  if (bimanual_retargeting_) {
+    weight_elbow_position_ = this->declare_parameter("vr_swivel_weight", 0.25);
+    if (!std::isfinite(vr_goal_timeout_) || vr_goal_timeout_ <= 0.0 ||
+      !std::isfinite(grasp_weight_scale_) || grasp_weight_scale_ < 0.0 ||
+      !std::isfinite(weight_elbow_position_) || weight_elbow_position_ < 0.0)
+    {
+      throw std::invalid_argument("Invalid VR timeout or task weight");
+    }
+  }
   urdf_path_ = this->declare_parameter("urdf_path", std::string(""));
   srdf_path_ = this->declare_parameter("srdf_path", std::string(""));
   reactivate_topic_ = this->declare_parameter("reactivate_topic", std::string("/reactivate"));
@@ -115,6 +128,18 @@ VRController::VRController()
   l_elbow_pose_sub_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
             l_elbow_pose_topic_, rclcpp::QoS(rclcpp::KeepLast(1)).best_effort(),
             std::bind(&VRController::leftElbowPoseCallback, this, std::placeholders::_1));
+
+  if (bimanual_retargeting_) {
+    grasp_pose_sub_ = this->create_subscription<geometry_msgs::msg::PoseStamped>(
+      this->declare_parameter("grasp_pose_topic", "/vr/grasp_pose"),
+      rclcpp::QoS(1).best_effort(),
+      [this](const geometry_msgs::msg::PoseStamped::SharedPtr msg) {
+        if (validReference(*msg, r_gripper_name_)) {
+          grasp_pose_ = computePoseMat(*msg);
+          grasp_stamp_ = rclcpp::Time(msg->header.stamp).nanoseconds();
+        }
+      });
+  }
 
   joint_state_sub_ = this->create_subscription<sensor_msgs::msg::JointState>(
             joint_states_topic_, 10,
@@ -180,6 +205,15 @@ VRController::VRController()
     kinematics_solver_ =
       std::make_shared<cyclo_motion_controller::kinematics::KinematicsSolver>(urdf_path_,
         srdf_path_);
+    if (bimanual_retargeting_) {
+      // FFW models attach base_link to world with an identity fixed joint.
+      const Eigen::VectorXd zero = Eigen::VectorXd::Zero(kinematics_solver_->getDof());
+      if (!kinematics_solver_->computePose(zero, base_frame_).matrix().isIdentity() ||
+        !kinematics_solver_->computeJacobian(zero, base_frame_).isZero())
+      {
+        throw std::invalid_argument("VR base_frame must be fixed at the model origin");
+      }
+    }
     RCLCPP_INFO(this->get_logger(), "Initializing QP controller...");
     qp_controller_ =
       std::make_shared<cyclo_motion_controller::controllers::VRController>(kinematics_solver_,
@@ -295,8 +329,63 @@ void VRController::initializeJointConfig()
   RCLCPP_DEBUG(this->get_logger(), "Lift joint: %s", lift_joint_.c_str());
 }
 
+bool VRController::validReference(
+  const geometry_msgs::msg::PoseStamped & msg, const std::string & frame)
+{
+  const auto & p = msg.pose.position;
+  const auto & q = msg.pose.orientation;
+  const double norm = Eigen::Quaterniond(q.w, q.x, q.y, q.z).norm();
+  if (!start_requested_ || msg.header.frame_id != frame || msg.header.stamp.sec < 0 ||
+    !Eigen::Vector3d(p.x, p.y, p.z).allFinite() || !std::isfinite(norm) || norm < 1e-6)
+  {
+    return false;
+  }
+  const auto stamp = rclcpp::Time(msg.header.stamp).nanoseconds();
+  const double age = (now().nanoseconds() - stamp) * 1e-9;
+  return stamp > 0 && stamp >= activation_stamp_ && age >= -0.02 && age <= vr_goal_timeout_;
+}
+
+void VRController::resetReferences()
+{
+  pending_right_.reset();
+  pending_left_.reset();
+  r_goal_pose_received_ = l_goal_pose_received_ = false;
+  r_elbow_pose_received_ = l_elbow_pose_received_ = false;
+  goal_stamp_ = r_elbow_stamp_ = l_elbow_stamp_ = grasp_stamp_ = 0;
+}
+
+void VRController::receiveWrist(
+  const geometry_msgs::msg::PoseStamped::SharedPtr & msg, bool right)
+{
+  if (!validReference(*msg, base_frame_)) {
+    return;
+  }
+  const auto stamp = rclcpp::Time(msg->header.stamp).nanoseconds();
+  auto & pending = right ? pending_right_ : pending_left_;
+  if (stamp <= goal_stamp_ ||
+    (pending && stamp <= rclcpp::Time(pending->header.stamp).nanoseconds()))
+  {
+    return;
+  }
+  pending = msg;
+  if (!pending_right_ || !pending_left_ ||
+    pending_right_->header.stamp != pending_left_->header.stamp)
+  {
+    return;
+  }
+  r_goal_pose_ = computePoseMat(*pending_right_);
+  l_goal_pose_ = computePoseMat(*pending_left_);
+  r_goal_pose_received_ = l_goal_pose_received_ = true;
+  goal_stamp_ = stamp;
+  last_goal_pair_ = std::chrono::steady_clock::now();
+}
+
 void VRController::rightGoalPoseCallback(const geometry_msgs::msg::PoseStamped::SharedPtr msg)
 {
+  if (bimanual_retargeting_) {
+    receiveWrist(msg, true);
+    return;
+  }
   r_goal_pose_ = computePoseMat(*msg);
   r_goal_pose_received_ = true;
   RCLCPP_DEBUG(this->get_logger(), "Right goal pose received: [%.3f, %.3f, %.3f]",
@@ -305,6 +394,10 @@ void VRController::rightGoalPoseCallback(const geometry_msgs::msg::PoseStamped::
 
 void VRController::leftGoalPoseCallback(const geometry_msgs::msg::PoseStamped::SharedPtr msg)
 {
+  if (bimanual_retargeting_) {
+    receiveWrist(msg, false);
+    return;
+  }
   l_goal_pose_ = computePoseMat(*msg);
   l_goal_pose_received_ = true;
   RCLCPP_DEBUG(this->get_logger(), "Left goal pose received: [%.3f, %.3f, %.3f]",
@@ -314,6 +407,10 @@ void VRController::leftGoalPoseCallback(const geometry_msgs::msg::PoseStamped::S
 void VRController::rightElbowPoseCallback(
   const geometry_msgs::msg::PoseStamped::SharedPtr msg)
 {
+  if (bimanual_retargeting_) {
+    if (!validReference(*msg, base_frame_)) {return;}
+    r_elbow_stamp_ = rclcpp::Time(msg->header.stamp).nanoseconds();
+  }
   r_elbow_pose_ = computePoseMat(*msg);
   r_elbow_pose_received_ = true;
   RCLCPP_DEBUG(this->get_logger(), "Right elbow pose received: [%.3f, %.3f, %.3f]",
@@ -322,6 +419,10 @@ void VRController::rightElbowPoseCallback(
 
 void VRController::leftElbowPoseCallback(const geometry_msgs::msg::PoseStamped::SharedPtr msg)
 {
+  if (bimanual_retargeting_) {
+    if (!validReference(*msg, base_frame_)) {return;}
+    l_elbow_stamp_ = rclcpp::Time(msg->header.stamp).nanoseconds();
+  }
   l_elbow_pose_ = computePoseMat(*msg);
   l_elbow_pose_received_ = true;
   RCLCPP_DEBUG(this->get_logger(), "Left elbow pose received: [%.3f, %.3f, %.3f]",
@@ -450,6 +551,10 @@ void VRController::reactivateCallback(const std_msgs::msg::Bool::SharedPtr msg)
   }
 
   reactivate_state_ = msg->data;
+  if (bimanual_retargeting_) {
+    resetReferences();
+    activation_stamp_ = now().nanoseconds();
+  }
   if (reactivate_state_) {
     RCLCPP_WARN(this->get_logger(),
       "Reactivate topic '%s' set to true. "
@@ -503,6 +608,23 @@ void VRController::controlLoopCallback()
 
   loop_count++;
 
+  if (bimanual_retargeting_ && start_requested_ && goal_stamp_ > 0) {
+    const std::chrono::duration<double> silence =
+      std::chrono::steady_clock::now() - last_goal_pair_;
+    const double age = (now().nanoseconds() - goal_stamp_) * 1e-9;
+    if (silence.count() > vr_goal_timeout_ || age > vr_goal_timeout_ || age < -0.02) {
+      start_requested_ = control_enabled_ = activate_pending_ = false;
+      reference_diverged_ = true;
+      resetReferences();
+      syncCommandStateToFeedback();
+      std_msgs::msg::Bool fault;
+      fault.data = true;
+      reference_divergence_pub_->publish(fault);
+      RCLCPP_ERROR(get_logger(), "VR wrist pair expired. Toggle reactivate off then on to resume.");
+      return;
+    }
+  }
+
   if (!joint_state_received_) {
     if (debug_count++ % 100 == 0) {
       RCLCPP_WARN_THROTTLE(this->get_logger(), *this->get_clock(), 2000,
@@ -514,13 +636,18 @@ void VRController::controlLoopCallback()
   if (jointStateTimedOut()) {
     if (!joint_state_timeout_active_) {
       joint_state_timeout_active_ = true;
+      if (bimanual_retargeting_) {
+        start_requested_ = false;
+        resetReferences();
+      }
       control_enabled_ = false;
       activate_pending_ = false;
       reference_diverged_ = true;
       syncCommandStateToFeedback();
       RCLCPP_WARN(
         this->get_logger(),
-        "Joint states timed out. Holding controller until fresh feedback is received.");
+        "Joint states timed out. %s", bimanual_retargeting_ ?
+        "Restore feedback and toggle reactivate off then on." : "Waiting for fresh feedback.");
     }
     return;
   }
@@ -738,6 +865,10 @@ void VRController::controlLoopCallback()
       cyclo_motion_controller::common::Vector6d::Zero();
     weight_right_elbow.head(3).setConstant(weight_elbow_position_);
     weight_left_elbow.head(3).setConstant(weight_elbow_position_);
+    if (bimanual_retargeting_) {
+      if (r_elbow_stamp_ != goal_stamp_) {weight_right_elbow.setZero();}
+      if (l_elbow_stamp_ != goal_stamp_) {weight_left_elbow.setZero();}
+    }
     weights[r_elbow_name_] = weight_right_elbow;
     weights[l_elbow_name_] = weight_left_elbow;
 
@@ -746,6 +877,16 @@ void VRController::controlLoopCallback()
             // Set weights and desired task velocities in QP controller
     qp_controller_->setWeight(weights, damping);
     qp_controller_->setDesiredTaskVel(desired_task_velocities);
+    qp_controller_->clearGraspTask();
+    if (bimanual_retargeting_ && grasp_stamp_ == goal_stamp_ &&
+      (r_goal_pose_ * grasp_pose_).isApprox(l_goal_pose_, 1e-6))
+    {
+      cyclo_motion_controller::common::Vector6d gains;
+      gains.head<3>().setConstant(kp_position_ * slow_start_scale);
+      gains.tail<3>().setConstant(kp_orientation_ * slow_start_scale);
+      qp_controller_->setGraspTask(
+        r_gripper_name_, l_gripper_name_, grasp_pose_, gains, grasp_weight_scale_ * weight_right);
+    }
 
             // Solve QP to get optimal joint velocities
     Eigen::VectorXd optimal_velocities;
@@ -792,7 +933,7 @@ Eigen::Affine3d VRController::computePoseMat(
     pose.pose.orientation.x,
     pose.pose.orientation.y,
     pose.pose.orientation.z);
-  pose_mat.linear() = quat.toRotationMatrix();
+  pose_mat.linear() = quat.normalized().toRotationMatrix();
 
   return pose_mat;
 }

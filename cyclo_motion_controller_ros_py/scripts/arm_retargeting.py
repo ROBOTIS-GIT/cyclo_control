@@ -26,6 +26,7 @@ from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped
 import numpy as np
 import rclpy
+from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import HistoryPolicy, QoSProfile, ReliabilityPolicy
 from retargeting.robot_wrapper import RobotWrapper
@@ -762,9 +763,13 @@ def main(args=None) -> None:
     """Run the arm retargeting teleoperation node."""
     rclpy.init(args=args)
     arm_retargeting_teleop = ArmRetargetingTeleop()
-    rclpy.spin(arm_retargeting_teleop)
-    arm_retargeting_teleop.destroy_node()
-    rclpy.shutdown()
+    try:
+        rclpy.spin(arm_retargeting_teleop)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+    finally:
+        arm_retargeting_teleop.destroy_node()
+        rclpy.try_shutdown()
 
 
 if __name__ == '__main__':

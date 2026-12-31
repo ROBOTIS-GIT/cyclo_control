@@ -149,15 +149,21 @@ class RetargetingTeleop(Node):
 
     def run_teleop_left(self, msg: HandJoints) -> None:
         """Retarget the left hand landmarks and publish a trajectory."""
-        mediapipe_pos = self.convert_msg_to_numpy(msg)
-        retargeting_result = self.left_retargeter.retarget(mediapipe_pos)
-        self.publish_trajectory_left(retargeting_result.robot_qpos)
+        self._retarget_hand(msg, self.left_retargeter, self.publish_trajectory_left)
 
     def run_teleop_right(self, msg: HandJoints) -> None:
         """Retarget the right hand landmarks and publish a trajectory."""
-        mediapipe_pos = self.convert_msg_to_numpy(msg)
-        retargeting_result = self.right_retargeter.retarget(mediapipe_pos)
-        self.publish_trajectory_right(retargeting_result.robot_qpos)
+        self._retarget_hand(msg, self.right_retargeter, self.publish_trajectory_right)
+
+    def _retarget_hand(self, msg, retargeter, publish):
+        """Skip an untracked hand without interrupting the other side."""
+        try:
+            result = retargeter.retarget(self.convert_msg_to_numpy(msg))
+        except ValueError as exc:
+            self.get_logger().warn(
+                f'Skipping {retargeter.hand_side} hand frame. {exc}', throttle_duration_sec=2.0)
+            return
+        publish(result.robot_qpos)
 
     def convert_msg_to_numpy(self, msg: HandJoints) -> np.ndarray:
         """Convert a `HandJoints` message into a `(21, 3)` NumPy array."""

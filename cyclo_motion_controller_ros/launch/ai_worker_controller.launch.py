@@ -20,7 +20,7 @@
 """Launch the AI worker motion controller stack."""
 
 from launch import LaunchDescription
-from launch.actions import DeclareLaunchArgument
+from launch.actions import DeclareLaunchArgument, OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import (
     LaunchConfiguration,
@@ -29,7 +29,19 @@ from launch.substitutions import (
 )
 
 from launch_ros.actions import Node
+from launch_ros.parameter_descriptions import ParameterValue
 from launch_ros.substitutions import FindPackageShare
+
+
+def _check_palm_contact(context):
+    """Reject incompatible palm configurations before starting any controllers."""
+    args = context.launch_configurations
+    if (args['controller_type'] != 'vr' or args['arm'] != 'true'
+            or args['arm_retargeter'] != 'bimanual' or args['model'] not in ('sh5', 'bh5')
+            or args['disable_gripper_collisions'] != 'false'):
+        raise ValueError(
+            'palm_contact requires bimanual VR arms, model:=sh5 or model:=bh5 '
+            'and enabled gripper collisions')
 
 
 def generate_launch_description():
@@ -42,7 +54,7 @@ def generate_launch_description():
         DeclareLaunchArgument(
             'model',
             default_value='sg2',
-            choices=['sg2', 'bg2', 'w1', 'w2'],
+            choices=['sg2', 'bg2', 'sh5', 'bh5', 'w1', 'w2'],
             description='Follower model used for the default URDF and SRDF paths.',
         ),
         DeclareLaunchArgument(
@@ -189,6 +201,28 @@ def generate_launch_description():
             description='Whether to run arm retargeting node. Default: true.',
         ),
         DeclareLaunchArgument(
+            'arm_retargeter',
+            default_value='bimanual',
+            choices=['bimanual', 'original'],
+            description='VR wrist displacement mapping or original arm direction mapping.',
+        ),
+        DeclareLaunchArgument(
+            'palm_contact',
+            default_value='false',
+            choices=['true', 'false'],
+            description='Use HX5 palm geometry and live finger states during paired approach.',
+        ),
+        DeclareLaunchArgument(
+            'arm_translation_gain',
+            default_value='1.0',
+            description='Metres of robot travel per metre of VR wrist displacement.',
+        ),
+        DeclareLaunchArgument(
+            'vr_goal_timeout',
+            default_value='0.25',
+            description='Maximum age and silence in seconds for bimanual VR wrist goals.',
+        ),
+        DeclareLaunchArgument(
             'hand',
             default_value='false',
             description='Whether to run hand retargeting node. Default: false.',
@@ -229,6 +263,12 @@ def generate_launch_description():
     config_file = LaunchConfiguration('config_file')
     controller_type = LaunchConfiguration('controller_type')
     arm = LaunchConfiguration('arm')
+    arm_retargeter = LaunchConfiguration('arm_retargeter')
+    bimanual_vr = PythonExpression([
+        "'", controller_type, "' == 'vr' and '", arm, "' == 'true' and '",
+        arm_retargeter, "' == 'bimanual'",
+    ])
+    vr_goal_timeout = ParameterValue(LaunchConfiguration('vr_goal_timeout'), value_type=float)
     hand = LaunchConfiguration('hand')
     hand_retargeter = LaunchConfiguration('hand_retargeter')
     hand_revision = LaunchConfiguration('hand_revision')
@@ -318,6 +358,9 @@ def generate_launch_description():
                 'urdf_path': follower_urdf_path,
                 'srdf_path': follower_srdf_path,
                 'reactivate_topic': reactivate_topic,
+                'base_frame': base_frame,
+                'bimanual_retargeting': ParameterValue(bimanual_vr, value_type=bool),
+                'vr_goal_timeout': vr_goal_timeout,
             },
         ],
         output='screen',
@@ -528,9 +571,27 @@ def generate_launch_description():
 
     arm_retargeting_node = Node(
         package='cyclo_motion_controller_ros_py',
-        executable='arm_retargeting_teleop',
+        executable=PythonExpression([
+            "'bimanual_arm_retargeting' if ", bimanual_vr, " else 'arm_retargeting_teleop'",
+        ]),
         name='arm_retargeting_teleop',
-        parameters=[{'urdf_path': follower_urdf_path}],
+        parameters=[
+            config_file,
+            {
+                'urdf_path': follower_urdf_path,
+                'base_frame': base_frame,
+                'reactivate_topic': reactivate_topic,
+                'grasp_capture_topic': grasp_capture_topic,
+                'vr_goal_timeout': vr_goal_timeout,
+                'palm_contact': ParameterValue(
+                    LaunchConfiguration('palm_contact'), value_type=bool,
+                ),
+                'hand_revision': hand_revision,
+                'translation_gain': ParameterValue(
+                    LaunchConfiguration('arm_translation_gain'), value_type=float,
+                ),
+            },
+        ],
         output='screen',
         condition=IfCondition(
             PythonExpression(
@@ -589,6 +650,10 @@ def generate_launch_description():
     return LaunchDescription(
         declared_arguments
         + [
+            OpaqueFunction(
+                function=_check_palm_contact,
+                condition=IfCondition(LaunchConfiguration('palm_contact')),
+            ),
             ai_worker_movel_controller_node,
             ai_worker_movej_controller_node,
             ai_worker_bimanual_movel_controller_node,

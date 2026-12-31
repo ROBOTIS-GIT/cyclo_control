@@ -122,6 +122,18 @@ ai_worker_bimanual_movej_controller:
     gripper_grasp_threshold: 0.85
     gripper_grasp_hold_time: 2.0
 
+arm_retargeting_teleop:
+  ros__parameters:
+    joint_states_topic: "/joint_states"
+    # Additional separation between the projected HX5 hand envelopes (metres).
+    palm_clearance: 0.01
+    smoothing_time: 0.02
+    max_position_step: 0.10
+    max_rotation_step_deg: 30.0
+    capture_position_tolerance: 0.03
+    capture_rotation_tolerance_deg: 10.0
+    grasp_pose_topic: "/vr/grasp_pose"
+
 vr_controller:
   ros__parameters:
     control_frequency: 100.0
@@ -134,6 +146,10 @@ vr_controller:
     weight_position: 10.0
     weight_orientation: 1.0
     weight_elbow_position: 8.0
+    # Used only by the bimanual VR mapper. Grasp weights scale the wrist weights.
+    vr_swivel_weight: 0.25
+    grasp_weight_scale: 4.0
+    grasp_pose_topic: "/vr/grasp_pose"
     weight_damping: 0.1
 
     collision_buffer: 0.05

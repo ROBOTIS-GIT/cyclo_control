@@ -146,11 +146,14 @@ class _PinchCost:
     def _evaluate(self, x):
         kin, cfg, cols, n = self.kin, self.cfg, self.cols, len(self.cols)
         kin.fk(_compose(self.q_theta, self.fc, x))
+        # Calibration and landmark 4 refer to the end frame. Only contact
+        # and centring compare points on the two pad surfaces.
+        tip, Jtip = kin.tip(0, cols)
         pt, Jt = kin.pad(0, cols)
         at, Jat = kin.flex_axis(0, cols)
 
-        r = [pt - self.target]
-        J = [Jt]
+        r = [tip - self.target]
+        J = [Jtip]
         af_sum, Jaf_sum = np.zeros(3), np.zeros((3, n))
         for f, w_rel, follow, human_gap, share, w_center in self.contact:
             pf, Jf = kin.pad(f, cols)
@@ -196,7 +199,10 @@ class ThumbPinch:
         face = 1 - (1 - sum(p.share for p in partners if p.finger < 3)) * partners[0].weight
 
         lo, hi = self._bounds(q_theta, fc, g)
-        target, posture = P[4] * self.scale[0], -np.maximum(_thumb_bend(P) - self.open_bend, 0)
+        # Moving the whole hand must not unlock thumb motion in grasp mode.
+        tip = P[4] - P[0]
+        target = tip * self.scale[0]
+        posture = -np.maximum(_thumb_bend(P) - self.open_bend, 0)
 
         def start(thumb, offset):
             return np.clip(np.concatenate([thumb, offset[fc]]), lo + 1e-9, hi - 1e-9)
@@ -227,13 +233,13 @@ class ThumbPinch:
         prev = x[:4] if self.thumb_out is None else self.thumb_out
         step = a * (x[:4] - prev)
         if g > 0 and self.tip_prev is not None:
-            turn = np.linalg.norm(P[4] - self.tip_prev) / self.thumb_len / g
+            turn = np.linalg.norm(tip - self.tip_prev) / self.thumb_len / g
             n = np.linalg.norm(step)
             if n > turn:
                 step *= turn / n
                 if self.reach is None:
                     self.thumb = prev + step
-        self.tip_prev = P[4].copy()
+        self.tip_prev = tip
         self.thumb_out = prev + step
         L = self.kin.limits
         q = q_theta.copy()

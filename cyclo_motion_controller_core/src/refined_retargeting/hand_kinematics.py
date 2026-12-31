@@ -65,9 +65,12 @@ def _read_stl(path):
 def _resolve(uri):
     """Return the file path of a package:// or file:// mesh URI."""
     if uri.startswith('package://'):
-        from ament_index_python.packages import get_package_share_directory
+        from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
         package, rel = uri[len('package://'):].split('/', 1)
-        return os.path.join(get_package_share_directory(package), rel)
+        try:
+            return os.path.join(get_package_share_directory(package), rel)
+        except PackageNotFoundError as exc:
+            raise FileNotFoundError(f'Cannot locate mesh package {package}') from exc
     return uri[len('file://'):] if uri.startswith('file://') else uri
 
 
@@ -89,22 +92,24 @@ def _ray_exit(tri, origin, direction):
     return origin + direction * t[hit].max()
 
 
-def pad_offsets_from_meshes(urdf_xml: str) -> np.ndarray:
+def pad_offsets_from_meshes(urdf_xml: str, tip_links=TIP_LINKS) -> np.ndarray:
     """Return each pad point in its fingertip frame, where the pad normal leaves the mesh."""
     root = ET.fromstring(urdf_xml)
     links = {link.get('name'): link for link in root.iter('link')}
     joints = {j.find('child').get('link'): j for j in root.iter('joint')
               if j.find('child') is not None}
     pads = []
-    for tip, axis in zip(TIP_LINKS, PAD_NORMAL_AXIS):
+    for tip, axis in zip(tip_links, PAD_NORMAL_AXIS):
         joint = joints[tip]
         origin = joint.find('origin')
         xyz, rpy = (np.array((origin.get(k, '0 0 0') if origin is not None else '0 0 0').split(),
                              float) for k in ('xyz', 'rpy'))
         collision = links[joint.find('parent').get('link')].find('collision')
         mesh = collision.find('geometry/mesh') if collision is not None else None
-        placed = collision.find('origin') if collision is not None else None
-        if mesh is None or np.any(rpy) or (placed is not None and np.any(np.array(
+        if mesh is None:
+            raise FileNotFoundError(f'{tip} has no fingertip collision mesh')
+        placed = collision.find('origin')
+        if np.any(rpy) or (placed is not None and np.any(np.array(
                 f"{placed.get('xyz', '0 0 0')} {placed.get('rpy', '0 0 0')}".split(), float))):
             raise ValueError(f'{tip}: need an unrotated tip frame on a mesh collision; '
                              'pass pad_offsets')
@@ -168,6 +173,11 @@ class HandKinematics:
             Jl = pin.computeFrameJacobian(self.model, self.data, self.q, frame_id)[:, self.idx]
             self._frames[frame_id] = T, Jl
         return self._frames[frame_id]
+
+    def tip(self, finger, cols):
+        """Return the fingertip frame origin and its world-frame Jacobian columns."""
+        T, Jl = self._frame(self.tips[finger])
+        return T.translation, T.rotation @ Jl[:3, cols]
 
     def pad(self, finger, cols):
         """Return the pad contact point of a finger and its Jacobian columns."""

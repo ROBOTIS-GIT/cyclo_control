@@ -49,6 +49,11 @@ public:
     const Eigen::VectorXd w_damping);
   void setDesiredTaskVel(
     const std::map<std::string, cyclo_motion_controller::common::Vector6d> & link_xdot_desired);
+  void setGraspTask(
+    const std::string & right_link, const std::string & left_link,
+    const Eigen::Affine3d & right_to_left,
+    const common::Vector6d & gains, const common::Vector6d & weights);
+  void clearGraspTask();
   void setControllerParams(
     const double slack_penalty, const double cbf_alpha,
     const double buffer_distance, const double safe_distance);
@@ -87,6 +92,10 @@ private:
   std::map<std::string, cyclo_motion_controller::common::Vector6d> link_xdot_desired_;
   std::map<std::string, cyclo_motion_controller::common::Vector6d> link_w_tracking_;
   Eigen::VectorXd w_damping_;
+  // Optional soft relative-pose task. Hard velocity bounds still apply.
+  Eigen::MatrixXd grasp_jacobian_;
+  common::Vector6d grasp_velocity_;
+  common::Vector6d grasp_weights_ = common::Vector6d::Zero();
   double slack_penalty_;
   double cbf_alpha_;
   double collision_buffer_;

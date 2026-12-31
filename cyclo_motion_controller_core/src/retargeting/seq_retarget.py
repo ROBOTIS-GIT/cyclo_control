@@ -28,6 +28,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional
+import warnings
 
 import numpy as np
 
@@ -53,8 +54,13 @@ class RetargetingResult:
 class ROBOTISHandRetargeter:
     """Retarget MediaPipe hand landmarks to the ROBOTIS hand model."""
 
-    def __init__(self, path_to_urdf: str, hand_side: str = 'right') -> None:
-        """Initialize the retargeter for the requested hand side."""
+    def __init__(
+        self,
+        path_to_urdf: str,
+        hand_side: str = 'right',
+        pad_offsets: Optional[np.ndarray] = None,
+    ) -> None:
+        """Initialize a hand with optional local fingertip-to-pad offsets in metres."""
         self.hand_side = hand_side.lower()
         if self.hand_side not in ['right', 'left']:
             raise ValueError(
@@ -89,7 +95,21 @@ class ROBOTISHandRetargeter:
         self.robot_finger_lengths = self._compute_robot_finger_lengths(robot)
 
         self.is_calibrated = False
-        self.finger_scaling = np.ones(5, dtype=np.float32)
+        self.finger_scaling = np.ones(5)
+
+        if pad_offsets is None:
+            # The portable URDFs refer to meshes supplied by robotis_hand_description.
+            # Preserve the original frame projection on kinematics-only installations.
+            try:
+                from refined_retargeting.hand_kinematics import pad_offsets_from_meshes
+                pad_offsets = pad_offsets_from_meshes(
+                    urdf_path.read_text(), self.hx_finger_tip_link_names)
+            except (FileNotFoundError, ModuleNotFoundError) as exc:
+                warnings.warn(
+                    f'No {hand_side} hand meshes ({exc}). DexPilot will project fingertip '
+                    'frames for pinches. Install robotis_hand_description or pass pad_offsets.',
+                    RuntimeWarning, stacklevel=2,
+                )
 
         self.optimizer = DexPilotOptimizer(
             robot,
@@ -98,13 +118,14 @@ class ROBOTISHandRetargeter:
             wrist_link_name=self.hx_wrist_link_name,
             finger_scaling=self.finger_scaling.tolist(),
             hand_side=self.hand_side,
+            pad_offsets=pad_offsets,
         )
         self.filter = LPFilter(LOW_PASS_ALPHA)
 
         joint_limits = robot.joint_limits[self.optimizer.idx_pin2target]
         self.optimizer.set_joint_limit(joint_limits)
         self.joint_limits = joint_limits
-        self.last_qpos = np.zeros(self.optimizer.opt_dof, dtype=np.float32)
+        self.last_qpos = np.zeros(self.optimizer.opt_dof)
 
     def retarget(self, mediapipe_pose: np.ndarray) -> RetargetingResult:
         """Convert a MediaPipe hand pose into robot joint targets."""
@@ -115,6 +136,18 @@ class ROBOTISHandRetargeter:
                 f'got {mediapipe_pose.shape}'
             )
 
+        if not np.isfinite(mediapipe_pose).all():
+            raise ValueError('Hand landmarks must be finite')
+
+        # A lost hand may arrive as 21 copies of the wrist. Reject it before
+        # changing this side's calibration, projection state or warm start.
+        human_dir = (
+            mediapipe_pose[MP_FINGER_TIP_INDICES, :]
+            - mediapipe_pose[MP_DIP_INDICES, :]
+        )
+        lengths = np.linalg.norm(human_dir, axis=1, keepdims=True)
+        if np.any(lengths < 1e-7):
+            raise ValueError('Fingertip directions must have nonzero length')
         if not self.is_calibrated:
             self._calibrate_scaling(mediapipe_pose)
 
@@ -123,17 +156,9 @@ class ROBOTISHandRetargeter:
             mediapipe_pose[indices[1], :] - mediapipe_pose[indices[0], :]
         )
 
-        human_dir = (
-            mediapipe_pose[MP_FINGER_TIP_INDICES, :]
-            - mediapipe_pose[MP_DIP_INDICES, :]
-        )
-        human_dir_norm = human_dir / (
-            np.linalg.norm(human_dir, axis=1, keepdims=True) + 1e-6
-        )
-
         robot_qpos = self._retarget_optimization(
             ref_value=reference,
-            target_dir=human_dir_norm,
+            target_dir=human_dir / lengths,
         )
 
         return RetargetingResult(
@@ -157,8 +182,7 @@ class ROBOTISHandRetargeter:
         tip_positions = np.array(
             [robot.get_link_pose(idx)[:3, 3] for idx in tip_indices]
         )
-        finger_lengths = np.linalg.norm(tip_positions - wrist_pos, axis=1)
-        return finger_lengths.astype(np.float32)
+        return np.linalg.norm(tip_positions - wrist_pos, axis=1)
 
     def _compute_human_finger_lengths(
         self,
@@ -167,16 +191,15 @@ class ROBOTISHandRetargeter:
         """Compute human wrist-to-fingertip distances from MediaPipe data."""
         wrist_pos = mediapipe_pose[MP_WRIST_IDX]
         tip_positions = mediapipe_pose[MP_FINGER_TIP_INDICES]
-        finger_lengths = np.linalg.norm(tip_positions - wrist_pos, axis=1)
-        return finger_lengths.astype(np.float32)
+        return np.linalg.norm(tip_positions - wrist_pos, axis=1)
 
     def _calibrate_scaling(self, mediapipe_pose: np.ndarray) -> None:
         """Scale the first observed open hand to the robot's zero joint pose."""
         human_lengths = self._compute_human_finger_lengths(mediapipe_pose)
+        if np.any(human_lengths < 1e-7):
+            raise ValueError('Open-hand fingertips must be distinct from the wrist')
         # The optimizer multiplies human vectors by these scaling factors.
-        self.finger_scaling = (
-            self.robot_finger_lengths / (human_lengths + 1e-6)
-        )
+        self.finger_scaling = self.robot_finger_lengths / human_lengths
 
         self.optimizer.finger_scaling = self.finger_scaling
         self.optimizer.vector_scaling = self.optimizer.build_vector_scaling()
@@ -196,16 +219,18 @@ class ROBOTISHandRetargeter:
     ) -> np.ndarray:
         """Run the optimizer and update the internal warm-start state."""
         qpos = self.optimizer.retarget(
-            ref_value=ref_value.astype(np.float32),
-            target_dir=target_dir.astype(np.float32),
+            ref_value=ref_value,
+            target_dir=target_dir,
             last_qpos=np.clip(
                 self.last_qpos,
                 self.joint_limits[:, 0],
                 self.joint_limits[:, 1],
             ),
         )
-        self.last_qpos = qpos
-        return self.filter.next(qpos)
+        # NLopt's bounds include a small numerical margin. Keep the state and
+        # the published command inside the physical joint limits.
+        self.last_qpos = np.clip(qpos, *self.joint_limits.T)
+        return self.filter.next(self.last_qpos)
 
 
 class LPFilter:

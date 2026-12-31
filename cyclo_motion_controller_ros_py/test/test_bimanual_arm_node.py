@@ -1,0 +1,192 @@
+# Copyright 2026 ROBOTIS CO., LTD.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+"""Exercise stamped ROS input batches and TF with no external publishers."""
+
+from pathlib import Path
+from unittest.mock import Mock
+
+from ament_index_python.packages import get_package_share_directory, PackageNotFoundError
+from geometry_msgs.msg import PoseStamped, TransformStamped
+import numpy as np
+import pytest
+import rclpy
+from rclpy.time import Time
+from retargeting.arm_retargeter import Palm
+from scripts.bimanual_arm_retargeting import BimanualArmRetargeting
+from sensor_msgs.msg import JointState
+from std_msgs.msg import Bool
+
+
+@pytest.fixture
+def node(monkeypatch):
+    """Use a deterministic clock, local TF buffer and in-memory outputs."""
+    monkeypatch.setenv('ROS_AUTOMATIC_DISCOVERY_RANGE', 'OFF')
+    rclpy.init(args=[])
+    mapper = BimanualArmRetargeting()
+    try:
+        mapper.outputs = {key: Mock() for key in mapper.outputs}
+        mapper.grasp = Mock()
+        mapper.get_clock = Mock(return_value=Mock())
+        mapper.get_clock().now.return_value = Time(seconds=1)
+        mapper._enable(Bool(data=True))
+        yield mapper
+    finally:
+        mapper.destroy_node()
+        rclpy.try_shutdown()
+
+
+def _frame(node, ms, tf_age_ms=0):
+    now = Time(nanoseconds=(1000 + ms) * 10**6)
+    node.get_clock().now.return_value = now
+    frame = {}
+    for key, link in node.links.items():
+        side, joint = key
+        tf = TransformStamped()
+        tf.header.stamp = Time(nanoseconds=now.nanoseconds - tf_age_ms * 10**6).to_msg()
+        tf.header.frame_id = node.base
+        tf.child_frame_id = link
+        tf.transform.rotation.w = 1.0
+        tf.transform.translation.x = 0.32 if joint == 'wrist' else 0.0
+        tf.transform.translation.y = -0.2 if side == 'r' else 0.2
+        tf.transform.translation.z = 1.3 if joint == 'shoulder' else 1.0
+        node.tf_buffer.set_transform(tf, 'test')
+        msg = PoseStamped()
+        msg.header.frame_id = node.base
+        msg.header.stamp = now.to_msg()
+        msg.pose.orientation.w = 2.0
+        p = msg.pose.position
+        p.x = 0.21 if joint == 'wrist' else 0.0
+        p.y, p.z = tf.transform.translation.y, tf.transform.translation.z
+        frame[key] = msg
+    return frame
+
+
+def _send(node, frame):
+    for key, pose in frame.items():
+        node._track(key, pose)
+    node._flush()
+    right, left = (node.outputs[side, 'goal'].publish for side in ('r', 'l'))
+    assert right.call_count == left.call_count
+
+
+def test_incomplete_and_invalid_batches(node):
+    """Reject stale TF, partial wrists, skewed stamps, invalid poses and old frames."""
+    _send(node, _frame(node, 10, tf_age_ms=300))
+    incomplete = _frame(node, 30)
+    del incomplete['l', 'wrist']
+    _send(node, incomplete)
+    frame = _frame(node, 60)
+    frame['r', 'wrist'].header.stamp.nanosec += 1
+    _send(node, frame)
+    frame = _frame(node, 90)
+    frame['l', 'wrist'].pose.orientation.w = 0.0
+    _send(node, frame)
+    frame = _frame(node, 120)
+    frame['l', 'wrist'].pose.position.x = float('nan')
+    _send(node, frame)
+    frame = _frame(node, 150)
+    frame['l', 'wrist'].header.frame_id = 'other'
+    _send(node, frame)
+    node.outputs['r', 'goal'].publish.assert_not_called()
+    valid = _frame(node, 180)
+    _send(node, valid)
+    _send(node, valid)
+    node.outputs['r', 'goal'].publish.assert_called_once()
+    assert node.outputs['r', 'goal'].publish.call_args.args[0].pose.orientation.w == 1.0
+
+
+def test_capture_timeout_and_reactivation(node):
+    """Accept missing elbows, capture a stamped relative pose and require a fresh clutch."""
+    batch = _frame(node, 30)
+    del batch['l', 'elbow']
+    _send(node, batch)
+    node.outputs['l', 'subgoal'].publish.assert_not_called()
+    node._capture(Bool(data=True))
+    _send(node, _frame(node, 60))
+    grasp = node.grasp.publish.call_args.args[0]
+    assert grasp.header.frame_id == 'arm_r_link7'
+    assert grasp.header.stamp == node.outputs['l', 'goal'].publish.call_args.args[0].header.stamp
+    assert grasp.pose.position.y == pytest.approx(0.4)
+    _send(node, _frame(node, 400))
+    node._enable(Bool(data=True))
+    _send(node, _frame(node, 430))
+    assert node.outputs['l', 'goal'].publish.call_count == 2
+    node._enable(Bool(data=False))
+    node._enable(Bool(data=True))
+    _send(node, _frame(node, 460))
+    assert node.outputs['l', 'goal'].publish.call_count == 3
+    node.grasp.publish.assert_called_once()
+
+
+def test_palm_feedback_and_relative_task(node):
+    """Require fresh whole hands and publish changing relative goals without capture."""
+    for side, sign in (('r', 1), ('l', -1)):
+        normal = np.array([0., sign, 0.])
+        hand = Mock(names=[side + '1', side + '2'])
+        hand.at.return_value = Palm(normal * 0.02, normal, 0.1, np.array([normal * 0.035]))
+        node.hands[side] = hand
+    for step in range(1, 10):
+        frame = _frame(node, 30 * step)
+        for s, sign in (('r', -1), ('l', 1)):
+            frame[s, 'wrist'].pose.position.y = sign * (0.2 - max(0, step - 3) * 0.03)
+        state = JointState(name=['r2', 'r1'], position=[0.2, 0.1])
+        state.header.stamp = frame['r', 'wrist'].header.stamp
+        node._joints(state)
+        if step > 1:
+            state.name = ['l1', 'l2'] if step > 2 else ['l1']
+            state.position = [0.4, 0.5] if step > 2 else [0.4]
+            node._joints(state)
+        _send(node, frame)
+        if step <= 2:
+            node.outputs['r', 'goal'].publish.assert_not_called()
+    assert not node.mapper.locked and node.mapper.palm_active
+    node.hands['r'].at.assert_called_with([0.1, 0.2])
+    goals = node.grasp.publish.call_args_list
+    assert len(goals) > 1
+    assert goals[-1].args[0].pose.position.y < goals[-2].args[0].pose.position.y
+    assert goals[-1].args[0].header.stamp == state.header.stamp
+    assert goals[-1].args[0].pose.position.y >= 0.08
+    _send(node, _frame(node, 540))
+    assert node.outputs['r', 'goal'].publish.call_count == 7
+    node._enable(Bool(data=False))
+    assert not node.fingers
+
+
+@pytest.mark.parametrize('model', ['sh5', 'bh5'])
+def test_hx5_mount_and_finger_envelope(model):
+    """Check both follower mounts against the installed hand collision meshes."""
+    try:
+        folder = get_package_share_directory('robotis_hand_description')
+    except PackageNotFoundError:
+        pytest.skip('HX5 hand meshes are optional for non-hand robots')
+    from retargeting.hx5_palm import HX5Palm
+    package = Path(__file__).resolve().parents[2] / 'cyclo_motion_controller_models'
+    if not package.is_dir():
+        package = Path(get_package_share_directory('cyclo_motion_controller_models'))
+    urdf = package / 'models' / 'ai_worker' / f'ffw_{model}_follower.urdf'
+    for side, sign in (('right', 1), ('left', -1)):
+        name = side[0]
+        hand = HX5Palm(urdf, f'arm_{name}_link7', side, folder, 'rev2')
+        q = np.zeros(len(hand.names))
+        palm = hand.at(q)
+        assert sign * palm.normal[1] > 0.99
+        assert palm.center @ palm.normal > 0
+        assert palm.center[2] < 0
+        q[hand.names.index(f'finger_{name}_joint2')] = -sign * 0.5
+        moved = hand.at(q)
+        assert max(moved.points @ palm.normal) > max(palm.points @ palm.normal)
+        q[0] = np.nan
+        with pytest.raises(ValueError):
+            hand.at(q)
