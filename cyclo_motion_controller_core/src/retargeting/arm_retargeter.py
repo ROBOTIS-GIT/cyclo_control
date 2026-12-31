@@ -56,7 +56,6 @@ class Palm:
 
     center: np.ndarray
     normal: np.ndarray
-    width: float
     points: np.ndarray
 
     def __post_init__(self):
@@ -64,9 +63,12 @@ class Palm:
         if (self.center.shape != (3,) or self.normal.shape != (3,)
                 or self.points.ndim != 2 or self.points.shape[1] != 3 or not len(self.points)
                 or not np.isfinite(self.center).all() or not np.isfinite(self.points).all()
-                or not np.isclose(norm(self.normal), 1.0)
-                or not np.isfinite(self.width) or self.width <= 0):
+                or not np.isclose(norm(self.normal), 1.0)):
             raise ValueError('Invalid wrist-relative palm geometry')
+
+    def support(self, direction):
+        """Return the farthest hand extent along a wrist-local unit direction."""
+        return np.max(self.points @ direction)
 
 
 @dataclass(frozen=True)
@@ -101,55 +103,43 @@ def _blend(previous: Pose, target: Pose, alpha: float) -> Pose:
     )
 
 
-def _smoothstep(value):
-    x = np.clip(value, 0., 1.)
-    return x * x * (3. - 2. * x)
+def _wrist_span(arms, gain):
+    return gain * (arms[1].wrist.position - arms[0].wrist.position)
 
 
-def _palm_approach(start, anchors, human, wrists, palms, gain):
-    """Blend from independent motion to the observed relative palm pose."""
-    # The VR publisher expresses both wrists in robot link7 axes. Apply the
-    # same mounts to obtain virtual hands in the operator's two wrist frames.
-    span = gain * (human[1].wrist.position - human[0].wrist.position)
+def _palm_approach(human, wrists, palms, gain, palm_range):
+    """Remove the relative clutch offset in proportion to available closure."""
+    initial, limit = palm_range
+    span = _wrist_span(human, gain)
     distance = norm(span)
-    width = sum(p.width for p in palms) / 2
-    initial = gain * norm(start[1].wrist.position - start[0].wrist.position)
-    robot_span = norm(anchors[1].wrist.position - anchors[0].wrist.position)
-    # Allow enough travel to absorb the clutch mismatch. Otherwise a narrower
-    # robot pair can cross before the human wrists even enter the approach.
-    # For parallel closure, the slope is 1 + (robot_span - initial) / travel.
-    # Keeping travel >= the mismatch when initial > robot_span makes this
-    # monotone. A cubic blend here can reverse the hands mid-approach.
-    near = min(width, robot_span / 2, initial / 2)
-    travel = min(initial - near, width + abs(initial - robot_span))
-    if travel < 1e-6 or distance >= initial or distance >= near + travel:
-        return None
-    weight = min(1., (near + travel - distance) / travel)
-    vr = [h.wrist.rotation for h in human]
-    normals = [r.apply(p.normal) for r, p in zip(vr, palms)]
-    current = [w.rotation.apply(p.normal) for w, p in zip(wrists, palms)]
-    right, left = normals
     if distance < 1e-6:
         raise ValueError('Coincident VR wrists have no approach direction')
+    if distance >= initial or initial <= limit:
+        return wrists, None
+    # The VR publisher expresses both wrists in robot link7 axes.
+    vr = [h.wrist.rotation for h in human]
+    right, left = (r.apply(p.normal) for r, p in zip(vr, palms))
     direction = span / distance
-    # Require mutually facing palms with overlapping approach directions.
-    # Ignore back-to-back and crossed hands and incompatible clutch rotations.
-    weight *= _smoothstep(min(-right @ left, right @ direction, -left @ direction,
-                              current[0] @ right, current[1] @ left))
-    if weight == 0:
-        return None
+    facing = min(-right @ left, right @ direction, -left @ direction)
+    if facing <= 0:
+        return wrists, None
     axis = (right - left) / norm(right - left)
+    # Use the same fraction of available travel for position and orientation.
+    fraction = min(1., facing * (initial - distance) / (initial - limit))
     # Shortest swings align normals while retaining each calibrated twist.
     rotations = []
-    for w, n, target in zip(wrists, current, normals):
+    for w, p, target in zip(wrists, palms, (right, left)):
+        n = w.rotation.apply(p.normal)
+        if n @ target <= 0:
+            return wrists, None
         swing = Rotation.from_quat(np.r_[np.cross(n, target), 1 + n @ target])
-        rotations.append(Rotation.from_rotvec(weight * swing.as_rotvec()) * w.rotation)
+        rotations.append(Rotation.from_rotvec(fraction * swing.as_rotvec()) * w.rotation)
 
     centers = [w.position + w.rotation.apply(p.center) for w, p in zip(wrists, palms)]
     midpoint = (centers[0] + centers[1]) / 2
     offsets = [r.apply(p.center) for r, p in zip(rotations, palms)]
     observed = span + vr[1].apply(palms[1].center) - vr[0].apply(palms[0].center)
-    delta = (1 - weight) * (centers[1] - centers[0]) + weight * observed
+    delta = (1 - fraction) * (centers[1] - centers[0]) + fraction * observed
     targets = tuple(Pose(midpoint + sign * delta / 2 - offset, r)
                     for sign, offset, r in zip((-1, 1), offsets, rotations))
     return targets, axis
@@ -157,14 +147,22 @@ def _palm_approach(start, anchors, human, wrists, palms, gain):
 
 def _separate_hands(wrists, palms, axis, clearance):
     """Project filtered goals onto the minimum separation of the live hand envelopes."""
-    # Use the final rotations. Filtering after this projection can let moving
-    # fingers enter the gap. Only change the closing component, preserving
-    # the midpoint and intentional tangential offsets (e.g. a staggered grasp).
-    minimum = clearance
-    for p, w, outward in zip(palms, wrists, (axis, -axis)):
-        minimum += np.max(p.points @ w.rotation.inv().apply(outward))
     span = wrists[1].position - wrists[0].position
-    shift = axis * max(0., minimum - span @ axis) / 2
+
+    def minimum(n):
+        return clearance + sum(
+            p.support(w.rotation.inv().apply(d))
+            for p, w, d in zip(palms, wrists, (n, -n)))
+
+    # A plane between the wrists can already separate sideways hands.
+    # On exit there is no longer a palm axis to correct along.
+    distance = norm(span)
+    ordered = axis is None or span @ axis > 0
+    if ordered and distance > 0 and distance >= minimum(span / distance):
+        return wrists
+    if axis is None:
+        raise ValueError('Separate the hands before leaving palm approach')
+    shift = axis * max(0., minimum(axis) - span @ axis) / 2
     return (Pose(wrists[0].position - shift, wrists[0].rotation),
             Pose(wrists[1].position + shift, wrists[1].rotation))
 
@@ -250,6 +248,7 @@ class ArmRetargeter:
         self._goals = None
         self._human_anchor = None
         self._robot_anchor = None
+        self._palm_range = None
         self._swivel_anchors = [None, None]
 
     def _elbow(self, side, human, robot):
@@ -269,16 +268,14 @@ class ArmRetargeter:
             position = r.shoulder + b.reach + self.config.translation_gain * (h.reach - a.reach)
             rotation = h.wrist.rotation * a.wrist.rotation.inv() * b.wrist.rotation
             goals.append(Pose(position, rotation))
-        approach = None
-        if palms is not None:
-            approach = _palm_approach(self._human_anchor, self._robot_anchor, human, goals,
-                                      palms, self.config.translation_gain)
-        if approach is not None:
-            goals, axis = approach
+        axis = None
+        if palms is not None and self._palm_range is not None:
+            goals, axis = _palm_approach(human, goals, palms, self.config.translation_gain,
+                                         self._palm_range)
         filtered = tuple(_blend(last, goal, alpha) for last, goal in zip(self._goals, goals))
-        if approach is not None:
+        if palms is not None and (axis is not None or self.palm_active):
             filtered = _separate_hands(filtered, palms, axis, self.config.palm_clearance)
-        return filtered, approach is not None
+        return filtered, axis is not None
 
     def _coordinated(self, human, robot, alpha):
         # Filter the common transform once. Filtering each wrist separately
@@ -337,6 +334,12 @@ class ArmRetargeter:
                 goals = self._goals
             self._human_anchor = human
             self._robot_anchor = tuple(Arm(r.shoulder, g, r.elbow) for r, g in zip(robot, goals))
+            # Freeze the travel range at clutch. Finger motion only changes
+            # the live separation constraint, never the calibration.
+            self._palm_range = None
+            if palms is not None and not capture:
+                self._palm_range = (norm(_wrist_span(human, cfg.translation_gain)),
+                                    cfg.palm_clearance + sum(p.support(p.normal) for p in palms))
             self._swivel_anchors = [None, None]
             self.locked = capture
         else:

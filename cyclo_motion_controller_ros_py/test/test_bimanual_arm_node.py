@@ -135,7 +135,7 @@ def test_palm_feedback_and_relative_task(node):
     for side, sign in (('r', 1), ('l', -1)):
         normal = np.array([0., sign, 0.])
         hand = Mock(names=[side + '1', side + '2'])
-        hand.at.return_value = Palm(normal * 0.02, normal, 0.1, np.array([normal * 0.035]))
+        hand.at.return_value = Palm(normal * 0.02, normal, np.array([normal * 0.035]))
         node.hands[side] = hand
     for step in range(1, 10):
         frame = _frame(node, 30 * step)

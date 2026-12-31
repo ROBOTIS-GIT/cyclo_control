@@ -71,16 +71,22 @@ class BimanualArmRetargeting(Node):
         def param(name, default):
             return self.declare_parameter(name, default).value
 
+        def angle(name, default):
+            return np.deg2rad(param(name, float(np.rad2deg(default))))
+
         self.base = param('base_frame', 'base_link')
+        defaults = MappingConfig()
         self.config = MappingConfig(
-            translation_gain=param('translation_gain', 1.0),
-            smoothing_time=param('smoothing_time', 0.02),
-            timeout=param('vr_goal_timeout', 0.25),
-            max_position_step=param('max_position_step', 0.1),
-            max_rotation_step=np.deg2rad(param('max_rotation_step_deg', 30.0)),
-            capture_position_tolerance=param('capture_position_tolerance', 0.03),
-            capture_rotation_tolerance=np.deg2rad(param('capture_rotation_tolerance_deg', 10.0)),
-            palm_clearance=param('palm_clearance', 0.01),
+            translation_gain=param('translation_gain', defaults.translation_gain),
+            smoothing_time=param('smoothing_time', defaults.smoothing_time),
+            timeout=param('vr_goal_timeout', defaults.timeout),
+            max_position_step=param('max_position_step', defaults.max_position_step),
+            max_rotation_step=angle('max_rotation_step_deg', defaults.max_rotation_step),
+            capture_position_tolerance=param('capture_position_tolerance',
+                                             defaults.capture_position_tolerance),
+            capture_rotation_tolerance=angle('capture_rotation_tolerance_deg',
+                                             defaults.capture_rotation_tolerance),
+            palm_clearance=param('palm_clearance', defaults.palm_clearance),
         )
         self.tf_buffer = Buffer()
         self.tf_listener = TransformListener(self.tf_buffer, self)

@@ -50,7 +50,7 @@ def _palms(extension=0.012):
         normal = np.array([0., sign, 0.])
         center = np.array([0.12, 0., 0.]) + normal * 0.018
         points = np.array([center, center + extension * normal])
-        result.append(Palm(center, normal, 0.1, points))
+        result.append(Palm(center, normal, points))
     return tuple(result)
 
 
@@ -232,6 +232,70 @@ class TestArmRetargeter(unittest.TestCase):
                     self.assertFalse(mapper.palm_active)
                     for g, a in zip(goals, robot):
                         _assert_pose(g.wrist, a.wrist)
+
+    def test_palm_travel_is_calibrated_once(self):
+        """Use the same fraction of opening for any starting span and input scale."""
+        for gain, start, opening in ((1.0, 0.45, 0.32), (1.4, 0.23, 0.50)):
+            mapper = ArmRetargeter(replace(DIRECT, translation_gain=gain))
+            robot = _approach(opening)
+            limit = 2 * 0.030 + DIRECT.palm_clearance
+            for i, f in enumerate(np.linspace(0., 1., 11), start=1):
+                human = _approach((1 - f) * start + f * limit / gain)
+                # Finger motion in free space must not change the arm mapping.
+                palms = _palms(0.045) if i == 6 else _palms()
+                right, left = mapper.update(i * STEP, human, robot, palms=palms)
+                actual = left.wrist.position[1] - right.wrist.position[1]
+                self.assertAlmostEqual(actual, (1 - f) * opening + f * limit)
+
+    def test_closed_start_and_coincident_wrists(self):
+        """Avoid instant attraction when there is no available closing travel."""
+        mapper = ArmRetargeter(DIRECT)
+        robot = _approach(0.20)
+        mapper.update(STEP, _approach(0.06), robot, palms=_palms())
+        goals = mapper.update(2 * STEP, _approach(0.059), robot, palms=_palms())
+        self.assertFalse(mapper.palm_active)
+        self.assertAlmostEqual(goals[1].wrist.position[1] - goals[0].wrist.position[1], 0.199)
+        with self.assertRaises(ValueError):
+            mapper.update(3 * STEP, _approach(0.), robot, palms=_palms())
+        self.assertEqual(mapper.stamp_ns, 2 * STEP)
+
+    def test_turn_sideways_in_free_space(self):
+        """Turn both wrists away without a lateral push from the separation guard."""
+        mapper = ArmRetargeter(DIRECT)
+        robot = _approach(0.41)
+        mapper.update(STEP, _approach(0.44), robot, palms=_palms())
+        previous = None
+        for i, angle in enumerate(range(0, 181), start=2):
+            rot = Rotation.from_euler('z', angle, degrees=True)
+            human = tuple(replace(a, wrist=Pose(a.wrist.position, rot)) for a in _approach(0.28))
+            right, left = mapper.update(i * STEP, human, robot, palms=_palms())
+            if previous is not None:
+                self.assertLess(np.linalg.norm(right.wrist.position - previous), 0.001)
+            previous = right.wrist.position
+        self.assertFalse(mapper.palm_active)
+        assert_allclose(left.wrist.position - right.wrist.position, [0., 0.25, 0.])
+
+    def test_turn_cannot_release_overlapping_hands(self):
+        """Reject a turn into the other hand, then accept it with enough room."""
+        mapper = ArmRetargeter(DIRECT)
+        robot = _approach(0.36)
+        palms = tuple(replace(p, points=np.vstack((p.points, p.center + [0.1, 0., 0.],
+                                                   p.center - [0.1, 0., 0.]))) for p in _palms())
+
+        def turn(step, angle, width):
+            rot = Rotation.from_euler('z', angle, degrees=True)
+            human = tuple(replace(a, wrist=Pose(a.wrist.position, rot)) for a in _approach(width))
+            mapper.update(step * STEP, human, robot, palms=palms)
+
+        turn(1, 0, 0.36)
+        for step, angle in enumerate(np.linspace(10, 89, 9), start=2):
+            turn(step, angle, 0.18)
+        with self.assertRaisesRegex(ValueError, 'Separate'):
+            turn(11, 91, 0.18)
+        self.assertTrue(mapper.palm_active)
+        self.assertEqual(mapper.stamp_ns, 10 * STEP)
+        turn(12, 91, 0.28)
+        self.assertFalse(mapper.palm_active)
 
     def test_fingers_and_staggered_grasp(self):
         """Keep intentional depth differences and update a single moving finger."""

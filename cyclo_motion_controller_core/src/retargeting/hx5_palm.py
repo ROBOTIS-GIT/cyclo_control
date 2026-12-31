@@ -69,7 +69,6 @@ class HX5Palm:
         center[0] = hi[0]
         self.center = self.to_wrist.act(center)
         self.normal = mount.rotation[:, 0].copy()
-        self.width = hi[1] - lo[1]
 
     def at(self, positions):
         """Return the support points at the measured joint angles in model order."""
@@ -81,4 +80,4 @@ class HX5Palm:
         for joint, box in self.boxes:
             pose = self.to_wrist * self.data.oMi[joint]
             points.append(box @ pose.rotation.T + pose.translation)
-        return Palm(self.center, self.normal, self.width, np.vstack(points))
+        return Palm(self.center, self.normal, np.vstack(points))

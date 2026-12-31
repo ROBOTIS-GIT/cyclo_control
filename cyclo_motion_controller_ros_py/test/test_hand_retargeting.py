@@ -73,9 +73,9 @@ class HandRetargetingTest(unittest.TestCase):
             points[4 * f + 4] = k.pose(k.tips[f]).translation
         return points
 
-    def _pads(self, q):
+    def _pads(self, q, partner=1):
         self.kin.fk(q)
-        return np.array([self.kin.pad(f, np.arange(20))[0] for f in (0, 1)])
+        return np.array([self.kin.pad(f, np.arange(20))[0] for f in (0, partner)])
 
     def _dexpilot(self, side='left'):
         return ROBOTISHandRetargeter(str(_model(side)), side, pad_offsets=self.kin.pads)
@@ -227,6 +227,67 @@ class HandRetargetingTest(unittest.TestCase):
                         self.assertLess(np.linalg.norm(np.diff(self._pads(q), axis=0)), 0.005)
                         tips = self._points(q)
                         self.assertGreater(np.linalg.norm(tips[4] - tips[8]), 0.015)
+
+    def test_dexpilot_pinch_spread(self):
+        """Moving only the thumb must not roll a curled finger or lock its spread."""
+        hands = [('left', 0.8, 1), ('right', 1.15 * MIRROR, self.kin.mirror_sign)]
+        for partner, thumb_base in [(1, 0), (2, -25)]:
+            # Forward kinematics of a stationary finger and an approaching thumb.
+            spread = 4 * partner
+            held = np.zeros(20)
+            held[spread + 1:spread + 4] = np.deg2rad([60, 60, 30])
+            closed = held.copy()
+            closed[:4] = np.deg2rad([thumb_base, 86, -40, -45])
+            for side, scale, sign in hands:
+                with self.subTest(side=side, partner=partner):
+                    r = self._dexpilot(side)
+                    max_step = r.robot.model.velocityLimit / 30  # synthetic 30 Hz trajectory
+                    for ref in np.linspace(np.zeros(20), held, 31):
+                        q = r.retarget(self._points(ref) * scale).robot_qpos * sign
+                    self.assertFalse(r.optimizer.projected.any())
+                    for ref in list(np.linspace(held, closed, 31)) + [closed] * 30:
+                        previous = q
+                        q = r.retarget(self._points(ref) * scale).robot_qpos * sign
+                        self._check_limits(q)
+                        self.assertLess(abs(q[spread]), np.deg2rad(1))
+                        self.assertTrue(np.all(abs(q - previous) < max_step))
+                    self.assertTrue(r.optimizer.projected[partner - 1])
+                    pads = self._pads(q, partner)
+                    self.assertLess(np.linalg.norm(pads[0] - pads[1]), 0.005)
+                    self.assertLess(self.kin.pad_normal(0) @ self.kin.pad_normal(partner), 0)
+
+                    # A deliberate change in spread must still reach the robot
+                    # while the same pair remains in contact.
+                    tilted = closed.copy()
+                    tilted[spread] = np.deg2rad(10)
+                    for ref in np.linspace(closed, tilted, 31):
+                        q = r.retarget(self._points(ref) * scale).robot_qpos * sign
+                        self.assertTrue(r.optimizer.projected[partner - 1])
+                    self.assertAlmostEqual(q[spread], tilted[spread], delta=np.deg2rad(2))
+                    pads = self._pads(q, partner)
+                    self.assertLess(np.linalg.norm(pads[0] - pads[1]), 0.005)
+                    for ref in np.linspace(tilted, held, 31):
+                        q = r.retarget(self._points(ref) * scale).robot_qpos * sign
+                        self.assertAlmostEqual(q[spread], ref[spread], delta=np.deg2rad(2))
+                    self.assertFalse(r.optimizer.projected.any())
+
+    def test_dexpilot_two_partners(self):
+        """Concurrent contacts must preserve the same spread as free tracking."""
+        r, free = self._dexpilot(), self._dexpilot()
+        free.optimizer.project_dist = 0.0
+        closed = np.zeros(20)
+        closed[:4] = np.deg2rad([-13, 86, -40, -45])
+        closed[5:8] = closed[9:12] = np.deg2rad([60, 60, 30])
+        tilted = closed.copy()
+        tilted[4::4] = np.deg2rad([-5, 5, -5, 5])
+        for ref in np.vstack([np.linspace(np.zeros(20), closed, 31),
+                              np.linspace(closed, tilted, 31)]):
+            points = self._points(ref)
+            actual = r.retarget(points).robot_qpos
+            expected = free.retarget(points).robot_qpos
+            assert_allclose(actual[4::4], expected[4::4], atol=1e-8)
+            assert_allclose(actual[12:], expected[12:], atol=1e-8)
+        self.assertTrue(r.optimizer.projected[:2].all())
 
     def test_dexpilot_missing_hand(self):
         """Reject tracking loss before calibration and preserve an existing warm start."""

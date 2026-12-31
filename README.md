@@ -279,8 +279,7 @@ The controller matches both `/{r,l}_goal_pose` stamps. It uses same-frame
 `/{r,l}_subgoal_pose` elbow hints and, during palm approach or capture, `/vr/grasp_pose` (left wrist in
 the right wrist frame). The QP gives the relative pose a soft weight alongside
 the wrist tasks, joint limits and collision terms. Actual motion can differ from the
-goals. Tune `smoothing_time` in seconds, capture tolerances, `vr_swivel_weight` and
-`grasp_weight_scale` in [ai_worker_config.yaml](cyclo_motion_controller_ros/config/ai_worker_config.yaml).
+goals. Palm approach reuses the same relative pose task as grasp capture.
 
 ##### Guarded HX5 palm approach
 
@@ -296,21 +295,27 @@ stamped `sensor_msgs/JointState` containing all 20 named finger positions on
 Missing or invalid feedback stops new goal pairs. After a tracking timeout,
 reactivate with fresh feedback.
 
-Start with hands apart and grasp capture released. As the operator closes opposing
-hands, the mapper blends from shoulder-relative motion to the relative pose of
-two virtual HX5 palms on the VR wrists. The transition distance depends on palm
-width and the difference between the starting wrist spans. The mapper preserves
-the palm midpoint and intentional forward or vertical offsets. It updates the
-relative task every frame. Explicit grasp capture takes precedence and freezes
-the measured wrist relationship until release.
+Start with hands apart and grasp capture released. Activation records the scaled
+VR wrist spacing and the minimum opening from the current HX5 geometry. For
+palms facing each other along the wrist line, closing halfway through that range
+removes half the initial alignment offset. The same fraction corrects position
+and palm tilt around the pair's midpoint. Turning the palms away reduces the
+correction. The mapper preserves intentional differences in height and reach.
+Both arms can move as soon as the hands start closing. If there is no closing
+range at activation, open the hands and reactivate to enable alignment.
+Grasp capture still holds the measured wrist relationship until release.
 
-The closest target is limited by projecting the current finger and palm link
-boxes onto the approach axis. `palm_clearance` in the arm mapper configuration
-adds a 10 mm target gap by default. The controller still applies its own wrist,
-camera and arm collision constraints. A protruding thumb can keep flat palms
-apart. This is a geometric approach target. It does not measure contact, regulate
-force or guarantee a physical clearance during motion. The selected hand
-retargeter remains responsible for the fingers.
+Finger motion updates the separation limit on each frame without changing the
+calibrated range. The only palm-specific numeric setting is `palm_clearance` in
+[ai_worker_config.yaml](cyclo_motion_controller_ros/config/ai_worker_config.yaml).
+It adds a 10 mm target gap between projected hand envelopes by default. If the
+mapper cannot verify separation when the palms turn away, it rejects that frame.
+Move the hands apart and reactivate if tracking has timed out.
+
+The controller still applies its own wrist, camera and arm collision constraints.
+A protruding thumb can keep flat palms apart. The geometric target does not
+measure contact, regulate force or guarantee physical clearance during motion.
+The selected hand retargeter remains responsible for the fingers.
 
 Run the numerical regressions with NumPy and SciPy from the repository root.
 
@@ -547,7 +552,7 @@ ros2 launch cyclo_motion_controller_models view_omy_f3m.launch.py
 
 In AI Worker VR mode (`controller_type:=vr`), set `hand:=true` and select one hand retargeter for both hands. Each side has its own calibration and tracking state. Both modes interpret the five input tips as fingertip landmarks and use the robot's pad surfaces for pinch contact.
 
-- **`hand_retargeter:=original`** runs [DexPilot](cyclo_motion_controller_core/src/retargeting/optimizer.py) (`retargeting_teleop`). Hold both hands open for the first tracked frame. The optimizer converts angular errors and joint motion into distance costs using each finger's distal length from its URDF. It checks pinch thresholds after scaling the input to the robot and encourages opposing pads to meet during a pinch.
+- **`hand_retargeter:=original`** runs [DexPilot](cyclo_motion_controller_core/src/retargeting/optimizer.py) (`retargeting_teleop`). Hold both hands open for the first tracked frame. The optimizer uses each finger's distal length from the URDF to convert angular errors and joint motion into distance costs. It checks pinch thresholds after scaling the input to the robot. During a pinch, it first tracks the full hand, then adjusts only the thumb and the bending joints of the contacting fingers to bring the pads together. Finger spread keeps following the tracked hand throughout the pinch.
 - **`hand_retargeter:=refined`** runs [`hand_retargeting`](cyclo_motion_controller_core/src/refined_retargeting/) with the saved calibrations described below. The index through little fingers copy angles relative to the open hand. Thumb IK tracks the wrist-relative landmark at the robot's fingertip frame. The right hand uses mirrored inputs and joint signs with the left-hand model.
 
 The pad point is where the pad normal through the fingertip frame exits the collision mesh. Install `robotis_hand_description` for the meshes. Python callers can instead supply `pad_offsets` as five local XYZ offsets in metres, thumb first. If the meshes are unavailable, DexPilot warns and falls back to its original fingertip-frame projection. A small predicted pad gap alone does not establish grip force or collision-free motion.
