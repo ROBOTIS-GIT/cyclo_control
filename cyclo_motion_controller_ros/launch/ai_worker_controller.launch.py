@@ -207,6 +207,13 @@ def generate_launch_description():
             description='VR wrist displacement mapping or original arm direction mapping.',
         ),
         DeclareLaunchArgument(
+            'use_sim_time',
+            default_value='false',
+            choices=['true', 'false'],
+            description='Use /clock for bimanual robot TF and joint feedback in Gazebo. '
+                        'Live VR poses and goals keep their system timestamps.',
+        ),
+        DeclareLaunchArgument(
             'palm_contact',
             default_value='false',
             choices=['true', 'false'],
@@ -579,6 +586,9 @@ def generate_launch_description():
             config_file,
             {
                 'urdf_path': follower_urdf_path,
+                'use_sim_time': ParameterValue(
+                    LaunchConfiguration('use_sim_time'), value_type=bool,
+                ),
                 'base_frame': base_frame,
                 'reactivate_topic': reactivate_topic,
                 'grasp_capture_topic': grasp_capture_topic,

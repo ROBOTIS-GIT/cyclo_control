@@ -226,6 +226,7 @@ VR and leader arguments:
 | `leader_urdf_path` | package default | Leader robot URDF used by `controller_type:=leader`. |
 | `arm` | `true` | Enables arm retargeting in `vr` mode. |
 | `arm_retargeter` | `bimanual` | Uses wrist displacement and optional grasp capture. Select `original` for the previous arm mapper. |
+| `use_sim_time` | `false` | Set to `true` for live VR with Gazebo. The bimanual arm mapper checks robot TF and joint feedback against `/clock`. |
 | `arm_translation_gain` | `1.0` | Robot metres per metre of shoulder-relative motion in the VR topics. |
 | `palm_contact` | `false` | Use the HX5 palm and finger geometry for a guarded approach on SH5 or BH5 with bimanual VR arms. |
 | `vr_goal_timeout` | `0.25` | Maximum age and gap in seconds for the bimanual mapper and controller. |
@@ -247,6 +248,21 @@ ros2 launch cyclo_motion_controller_ros ai_worker_controller.launch.py \
 For arms alone, omit the two hand arguments. Select the follower model that matches
 your robot. The arm mapper leaves finger commands to the selected hand node.
 `arm:=false`, leader mode and `arm_retargeter:=original` bypass the new controller behavior.
+
+For live VR with the SH5 Gazebo follower and HX5 rev2 hands, start Gazebo first,
+then run the following in a second terminal.
+
+```bash
+ros2 launch cyclo_motion_controller_ros ai_worker_controller.launch.py \
+  controller_type:=vr model:=sh5 use_sim_time:=true \
+  arm_retargeter:=bimanual palm_contact:=true \
+  hand:=true hand_retargeter:=original hand_revision:=rev2
+```
+
+Leave `use_sim_time` off for hardware. The live VR publisher and VR controller
+use synchronized system clocks in both setups. The mapper preserves the incoming
+VR timestamps on its goals. Pausing Gazebo can trigger the feedback timeout.
+Resume simulation and toggle `/reactivate` off and on to reanchor.
 
 1. **Activate** with the usual VR control that sets `/reactivate` to true. Hold a comfortable
    pose through the controller startup delay. The first valid sample anchors both VR wrists
@@ -270,7 +286,7 @@ your robot. The arm mapper leaves finger commands to the selected hand node.
 The mapper consumes `PoseStamped` samples in `base_link` on `/{r,l}_{shoulder,elbow,wrist}_pose`.
 Both shoulders and wrists must share a timestamp. Missing or straight elbows suppress
 the corresponding posture hint. The robot needs fresh TF for `arm_{r,l}_link{2,4,7}`.
-Use synchronized ROS clocks. Invalid frames and large single-frame jumps are rejected.
+Invalid frames and large single-frame jumps are rejected.
 If valid pairs stop, the controller stops issuing new arm trajectories after the timeout.
 Restore tracking and toggle `/reactivate` off and on. A source that re-stamps cached
 poses can hide tracking loss from this check.

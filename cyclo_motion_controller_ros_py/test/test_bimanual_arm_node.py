@@ -39,6 +39,7 @@ def node(monkeypatch):
         mapper.outputs = {key: Mock() for key in mapper.outputs}
         mapper.grasp = Mock()
         mapper.get_clock = Mock(return_value=Mock())
+        mapper.vr_clock = mapper.get_clock()
         mapper.get_clock().now.return_value = Time(seconds=1)
         mapper._enable(Bool(data=True))
         yield mapper
@@ -64,7 +65,7 @@ def _frame(node, ms, tf_age_ms=0):
         node.tf_buffer.set_transform(tf, 'test')
         msg = PoseStamped()
         msg.header.frame_id = node.base
-        msg.header.stamp = now.to_msg()
+        msg.header.stamp = node.vr_clock.now().to_msg()
         msg.pose.orientation.w = 2.0
         p = msg.pose.position
         p.x = 0.21 if joint == 'wrist' else 0.0
@@ -128,6 +129,52 @@ def test_capture_timeout_and_reactivation(node):
     _send(node, _frame(node, 460))
     assert node.outputs['l', 'goal'].publish.call_count == 3
     node.grasp.publish.assert_called_once()
+
+
+def test_live_vr_with_gazebo_feedback(node):
+    """Validate each clock separately and preserve the VR timestamps on both goals."""
+    node._enable(Bool(data=False))
+    node.vr_clock = Mock()
+    node.vr_clock.now.return_value = Time(seconds=1_798_705_000)
+    node._enable(Bool(data=True))
+    for side, sign in (('r', 1), ('l', -1)):
+        normal = np.array([0., sign, 0.])
+        hand = Mock(names=[side])
+        hand.at.return_value = Palm(normal * 0.02, normal, np.array([normal * 0.035]))
+        node.hands[side] = hand
+    state = JointState(name=['r', 'l'], position=[0.1, 0.2])
+    for ms in (40, 80, 120):
+        node.vr_clock.now.return_value = Time(seconds=1_798_705_000, nanoseconds=ms * 10**6)
+        frame = _frame(node, ms, tf_age_ms=30)
+        # A system-stamped finger message cannot substitute for simulator feedback.
+        state.header.stamp = (node.vr_clock if ms == 40 else node.get_clock()).now().to_msg()
+        node._joints(state)
+        _send(node, frame)
+        for side in ('r', 'l'):
+            publish = node.outputs[side, 'goal'].publish
+            if ms == 40:
+                publish.assert_not_called()
+            else:
+                assert publish.call_args.args[0].header.stamp == frame[side, 'wrist'].header.stamp
+    node.get_clock().now.return_value = Time(seconds=2)
+    with pytest.raises(ValueError, match='Stale robot arm TF'):
+        node._feedback()
+    with pytest.raises(ValueError, match='stale HX5'):
+        node._palms()
+
+
+def test_frozen_robot_clock(node, monkeypatch):
+    """Allow repeated VR reads per TF update but stop if simulation time freezes."""
+    elapsed = Mock(return_value=10.)
+    monkeypatch.setattr('scripts.bimanual_arm_retargeting.monotonic', elapsed)
+    _send(node, _frame(node, 40))
+    elapsed.return_value += node.config.timeout / 2
+    node._feedback()
+    elapsed.return_value += node.config.timeout
+    with pytest.raises(ValueError, match='stopped advancing'):
+        node._feedback()
+    _frame(node, 80)
+    node._feedback()
 
 
 def test_palm_feedback_and_relative_task(node):

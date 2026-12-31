@@ -15,11 +15,13 @@
 """ROS adapter for the AI Worker wrist-first retargeter."""
 
 from functools import partial
+from time import monotonic
 
 from ament_index_python.packages import get_package_share_directory
 from geometry_msgs.msg import PoseStamped
 import numpy as np
 import rclpy
+from rclpy.clock import Clock, ClockType
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import QoSProfile, ReliabilityPolicy
@@ -88,10 +90,16 @@ class BimanualArmRetargeting(Node):
                                              defaults.capture_rotation_tolerance),
             palm_clearance=param('palm_clearance', defaults.palm_clearance),
         )
-        self.tf_buffer = Buffer()
+        # The live VR publisher and VR controller share system time. Only
+        # robot feedback follows the node's ROS clock (Gazebo or hardware).
+        self.vr_clock = Clock(clock_type=ClockType.SYSTEM_TIME)
+        self.tf_buffer = Buffer(node=self)
         self.tf_listener = TransformListener(self.tf_buffer, self)
         self.enabled = False
         self.activated_ns = 0
+        self.feedback_start_ns = 0
+        self.last_tf_ns = 0
+        self.last_tf_update = 0.0
         self.capture = False
         self.mapper = ArmRetargeter(self.config)
         self.frames = {}
@@ -134,13 +142,15 @@ class BimanualArmRetargeting(Node):
             Bool, param('grasp_capture_topic', '/capture_grasp'), self._capture, 10,
         )
         # Allow a partial batch through when only the optional elbows are lost.
-        self.create_timer(0.01, self._flush)
+        self.create_timer(0.01, self._flush, clock=self.vr_clock)
 
     def _enable(self, msg):
         if self.enabled == msg.data:
             return
         self.enabled = msg.data
-        self.activated_ns = self.get_clock().now().nanoseconds
+        self.activated_ns = self.vr_clock.now().nanoseconds
+        self.feedback_start_ns = self.get_clock().now().nanoseconds
+        self.last_tf_ns = 0
         self.capture = False
         self.frames.clear()
         self.fingers.clear()
@@ -150,7 +160,7 @@ class BimanualArmRetargeting(Node):
         if not self.enabled or len(msg.name) != len(msg.position):
             return
         stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
-        if stamp <= self.activated_ns or not self._fresh(stamp):
+        if stamp <= self.feedback_start_ns or not self._fresh(stamp, self.get_clock()):
             return
         values = dict(zip(msg.name, msg.position))
         if len(values) != len(msg.name):
@@ -166,7 +176,8 @@ class BimanualArmRetargeting(Node):
     def _palms(self):
         if not self.hands:
             return None
-        if any(s not in self.fingers or not self._fresh(self.fingers[s][0]) for s in SIDES):
+        clock = self.get_clock()
+        if any(s not in self.fingers or not self._fresh(self.fingers[s][0], clock) for s in SIDES):
             raise ValueError('Missing or stale HX5 finger states')
         return tuple(self.hands[s].at(self.fingers[s][1]) for s in SIDES)
 
@@ -174,15 +185,17 @@ class BimanualArmRetargeting(Node):
         if self.enabled and self.mapper.stamp_ns is not None:
             self.capture = msg.data
 
-    def _fresh(self, stamp):
-        age = (self.get_clock().now().nanoseconds - stamp) * 1e-9
-        return stamp > 0 and -0.02 <= age <= self.config.timeout
+    def _fresh(self, stamp, clock):
+        now = clock.now().nanoseconds
+        age = (now - stamp) * 1e-9
+        return now > 0 and stamp > 0 and -0.02 <= age <= self.config.timeout
 
     def _track(self, key, msg):
         if not self.enabled or msg.header.frame_id != self.base:
             return
         stamp = msg.header.stamp.sec * 10**9 + msg.header.stamp.nanosec
-        if stamp <= (self.mapper.stamp_ns or self.activated_ns) or not self._fresh(stamp):
+        previous = self.mapper.stamp_ns or self.activated_ns
+        if stamp <= previous or not self._fresh(stamp, self.vr_clock):
             return
         frame = self.frames.setdefault(stamp, {})
         frame[key] = msg.pose
@@ -211,8 +224,19 @@ class BimanualArmRetargeting(Node):
             for side in SIDES
         ]
         when = min(stamps)
-        if not self._fresh(when.nanoseconds):
-            raise ValueError('Stale robot arm TF')
+        clock = self.get_clock()
+        stamp = when.nanoseconds
+        if not self._fresh(stamp, clock):
+            age = (clock.now().nanoseconds - stamp) * 1e-9
+            sim = self.get_parameter('use_sim_time').value
+            raise ValueError(f'Stale robot arm TF (age {age:.3f} s, use_sim_time={sim})')
+        # Pausing Gazebo also freezes /clock. Require the common wrist time
+        # to advance within the existing timeout in real time as well.
+        if stamp > self.last_tf_ns:
+            self.last_tf_ns = stamp
+            self.last_tf_update = monotonic()
+        elif stamp < self.last_tf_ns or monotonic() - self.last_tf_update > self.config.timeout:
+            raise ValueError('Robot arm TF stopped advancing or went backwards')
         arms = []
         for side in SIDES:
             s, e, w = (lookup(self.base, self.links[side, joint], when).transform
@@ -228,7 +252,7 @@ class BimanualArmRetargeting(Node):
         stamp = max(stamps)
         frame = self.frames[stamp]
         self.frames = {t: f for t, f in self.frames.items() if t > stamp}
-        if not self._fresh(stamp):
+        if not self._fresh(stamp, self.vr_clock):
             return
         try:
             human = tuple(self._human(frame, side) for side in SIDES)
